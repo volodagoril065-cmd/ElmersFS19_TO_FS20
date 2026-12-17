@@ -22,6 +22,7 @@ import android.widget.Toast;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
@@ -76,14 +77,15 @@ public class MainActivity extends Activity {
         layout.addView(title);
 
         TextView subtitle = text(
-                "MOD CONVERTER 2.1",
+                "MOD ANALYZER 3.0",
                 14, GREEN, true);
         subtitle.setPadding(0, dp(5), 0, dp(18));
         layout.addView(subtitle);
 
         TextView description = text(
-                "Аналіз модів Farming Simulator 19 "
-                + "та підготовка звіту для адаптації до FS20.",
+                "Аналіз техніки, причепів, обладнання, "
+                + "будівель і карт Farming Simulator 19. "
+                + "Створення звіту для підготовки до FS20.",
                 15, MUTED, false);
         description.setPadding(0, 0, 0, dp(20));
         layout.addView(description);
@@ -110,10 +112,10 @@ public class MainActivity extends Activity {
                 v -> analyzeZip());
 
         saveButton = addButton(
-                layout, "ЗБЕРЕГТИ КОПІЮ ЗІ ЗВІТОМ",
+                layout, "ЗБЕРЕГТИ ZIP ЗІ ЗВІТОМ",
                 v -> saveZip());
 
-        addSectionTitle(layout, "РЕЗУЛЬТАТ");
+        addSectionTitle(layout, "РЕЗУЛЬТАТ АНАЛІЗУ");
 
         LinearLayout resultCard = card(layout);
 
@@ -136,7 +138,7 @@ public class MainActivity extends Activity {
         layout.addView(about, aboutParams);
 
         TextView footer = text(
-                "Розроблено Vova Graf  •  Версія 2.1",
+                "Розроблено Vova Graf  •  Версія 3.0",
                 12, MUTED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(12), 0, dp(8));
@@ -160,11 +162,7 @@ public class MainActivity extends Activity {
 
         try {
             cursor = getContentResolver().query(
-                    uri,
-                    null,
-                    null,
-                    null,
-                    null);
+                    uri, null, null, null, null);
 
             if (cursor != null && cursor.moveToFirst()) {
                 int index = cursor.getColumnIndex(
@@ -176,9 +174,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {
         } finally {
-            if (cursor != null) {
-                cursor.close();
-            }
+            if (cursor != null) cursor.close();
         }
 
         String path = uri.getLastPathSegment();
@@ -194,14 +190,238 @@ public class MainActivity extends Activity {
 
             try (ZipInputStream zip =
                          new ZipInputStream(input)) {
-
-                ZipEntry entry = zip.getNextEntry();
-
-                return entry != null;
+                return zip.getNextEntry() != null;
             }
-
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(
+            int requestCode,
+            int resultCode,
+            Intent data) {
+
+        super.onActivityResult(requestCode, resultCode, data);
+
+        if (resultCode != RESULT_OK || data == null) return;
+
+        Uri uri = data.getData();
+        if (uri == null) return;
+
+        if (requestCode == PICK_ZIP) {
+            String name = getDisplayName(uri);
+
+            if (!name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                toast("Вибери файл із розширенням .zip");
+                return;
+            }
+
+            if (!isValidZip(uri)) {
+                toast("Не вдалося перевірити ZIP-архів.");
+                return;
+            }
+
+            try {
+                int flags = data.getFlags()
+                        & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+                getContentResolver()
+                        .takePersistableUriPermission(uri, flags);
+            } catch (Exception ignored) {
+            }
+
+            selectedZip = uri;
+            selectedFileName = name;
+            report = "";
+
+            fileInfo.setText(name);
+            status.setText(
+                    "Архів вибрано. Можна запускати аналіз.");
+
+            toast("ZIP-архів успішно вибрано!");
+
+        } else if (requestCode == SAVE_ZIP) {
+            exportZip(uri);
+        }
+    }
+
+    private void analyzeZip() {
+        if (selectedZip == null) {
+            toast("Спочатку вибери ZIP-архів.");
+            return;
+        }
+
+        setBusy(true, "Аналіз архіву...");
+
+        final Uri source = selectedZip;
+        final String fileName = selectedFileName;
+
+        executor.execute(() -> {
+            try {
+                int total = 0;
+                int xml = 0;
+                int i3d = 0;
+                int lua = 0;
+                int textures = 0;
+
+                boolean vehicles = false;
+                boolean trailers = false;
+                boolean implementsFound = false;
+                boolean buildings = false;
+                boolean mapFiles = false;
+
+                StringBuilder names = new StringBuilder();
+
+                InputStream input =
+                        getContentResolver().openInputStream(source);
+
+                if (input == null) {
+                    throw new Exception("Не вдалося відкрити ZIP.");
+                }
+
+                try (ZipInputStream zip =
+                             new ZipInputStream(input)) {
+
+                    ZipEntry entry;
+
+                    while ((entry = zip.getNextEntry()) != null) {
+
+                        if (!entry.isDirectory()) {
+                            total++;
+
+                            String name = entry.getName();
+                            String lower =
+                                    name.toLowerCase(Locale.ROOT);
+
+                            if (lower.endsWith(".xml")) xml++;
+                            if (lower.endsWith(".i3d")) i3d++;
+                            if (lower.endsWith(".lua")) lua++;
+
+                            if (lower.endsWith(".png")
+                                    || lower.endsWith(".dds")
+                                    || lower.endsWith(".jpg")
+                                    || lower.endsWith(".jpeg")
+                                    || lower.endsWith(".tga")) {
+                                textures++;
+                            }
+
+                            if (containsAny(lower,
+                                    "vehicle", "vehicles",
+                                    "tractor", "combine",
+                                    "harvester")) {
+                                vehicles = true;
+                            }
+
+                            if (containsAny(lower,
+                                    "trailer", "trailers",
+                                    "truck", "semi")) {
+                                trailers = true;
+                            }
+
+                            if (containsAny(lower,
+                                    "implement", "implements",
+                                    "cultivator", "plow",
+                                    "seeder", "sprayer")) {
+                                implementsFound = true;
+                            }
+
+                            if (containsAny(lower,
+                                    "placeable", "placeables",
+                                    "building", "buildings")) {
+                                buildings = true;
+                            }
+
+                            if (containsAny(lower,
+                                    "map.i3d", "map.xml",
+                                    "maps/", "map/",
+                                    "terrain", "densitymap",
+                                    "farmlands")) {
+                                mapFiles = true;
+                            }
+
+                            if (names.length() < 5000) {
+                                names.append(name).append("\n");
+                            }
+                        }
+
+                        zip.closeEntry();
+                    }
+                }
+
+                StringBuilder categories = new StringBuilder();
+
+                addCategory(categories, vehicles,
+                        "Трактори та комбайни");
+
+                addCategory(categories, trailers,
+                        "Вантажівки та причепи");
+
+                addCategory(categories, implementsFound,
+                        "Обладнання та інструменти");
+
+                addCategory(categories, buildings,
+                        "Будівлі та об'єкти");
+
+                addCategory(categories, mapFiles,
+                        "Можлива карта");
+
+                if (categories.length() == 0) {
+                    categories.append(
+                            "Тип мода автоматично не визначено.\n");
+                }
+
+                String result =
+                        "ЗВІТ АНАЛІЗУ МОДА 3.0\n\n"
+                        + "Файл: " + fileName + "\n"
+                        + "Усього файлів: " + total + "\n\n"
+                        + "ТИПИ МОДА:\n"
+                        + categories + "\n"
+                        + "СТАТИСТИКА:\n"
+                        + "XML: " + xml + "\n"
+                        + "I3D: " + i3d + "\n"
+                        + "Lua: " + lua + "\n"
+                        + "Текстури: " + textures + "\n\n"
+                        + "СПИСОК ФАЙЛІВ:\n"
+                        + names + "\n"
+                        + "ПЕРЕВІРКА:\n"
+                        + "Визначення типу мода виконано "
+                        + "за назвами файлів і папок.\n"
+                        + "Виявлення карти є попереднім "
+                        + "і не гарантує її повноту.\n"
+                        + "Сумісність із FS20 не підтверджена. "
+                        + "Потрібна окрема перевірка файлів "
+                        + "і тестування в грі.\n";
+
+                runOnUiThread(() -> {
+                    report = result;
+                    status.setText(result);
+                    setBusy(false, null);
+                    toast("Аналіз завершено!");
+                });
+
+            } catch (Exception e) {
+                showError("Помилка аналізу: " + errorMessage(e));
+            }
+        });
+    }
+
+    private boolean containsAny(String value, String... words) {
+        for (String word : words) {
+            if (value.contains(word)) return true;
+        }
+        return false;
+    }
+
+    private void addCategory(
+            StringBuilder result,
+            boolean found,
+            String title) {
+
+        if (found) {
+            result.append("• ")
+                    .append(title)
+                    .append("\n");
         }
     }
 
@@ -223,155 +443,6 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, SAVE_ZIP);
     }
 
-    @Override
-    protected void onActivityResult(
-            int requestCode,
-            int resultCode,
-            Intent data) {
-
-        super.onActivityResult(requestCode, resultCode, data);
-
-        if (resultCode != RESULT_OK || data == null) {
-            return;
-        }
-
-        Uri uri = data.getData();
-
-        if (uri == null) return;
-
-        if (requestCode == PICK_ZIP) {
-
-            String name = getDisplayName(uri);
-
-            if (!name.toLowerCase().endsWith(".zip")) {
-                toast("Вибери файл із розширенням .zip");
-                return;
-            }
-
-            if (!isValidZip(uri)) {
-                toast("Архів не вдалося перевірити. "
-                        + "Можливо, файл пошкоджений або порожній.");
-                return;
-            }
-
-            try {
-                int flags = data.getFlags()
-                        & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-
-                getContentResolver()
-                        .takePersistableUriPermission(uri, flags);
-            } catch (Exception ignored) {
-            }
-
-            selectedZip = uri;
-            selectedFileName = name;
-            report = "";
-
-            fileInfo.setText(selectedFileName);
-            status.setText(
-                    "ZIP-архів перевірено. "
-                    + "Можна запускати аналіз.");
-
-            toast("ZIP-архів успішно вибрано!");
-
-        } else if (requestCode == SAVE_ZIP) {
-
-            exportZip(uri);
-        }
-    }
-
-    private void analyzeZip() {
-        if (selectedZip == null) {
-            toast("Спочатку вибери ZIP-архів.");
-            return;
-        }
-
-        setBusy(true, "Аналіз архіву...");
-
-        final Uri source = selectedZip;
-
-        executor.execute(() -> {
-            try {
-                int total = 0;
-                int xml = 0;
-                int i3d = 0;
-                int lua = 0;
-                int textures = 0;
-
-                StringBuilder names = new StringBuilder();
-
-                InputStream input =
-                        getContentResolver()
-                                .openInputStream(source);
-
-                if (input == null) {
-                    throw new Exception(
-                            "Не вдалося відкрити ZIP.");
-                }
-
-                try (ZipInputStream zip =
-                             new ZipInputStream(input)) {
-
-                    ZipEntry entry;
-
-                    while ((entry = zip.getNextEntry()) != null) {
-
-                        if (!entry.isDirectory()) {
-                            total++;
-
-                            String name =
-                                    entry.getName().toLowerCase();
-
-                            if (name.endsWith(".xml")) xml++;
-                            if (name.endsWith(".i3d")) i3d++;
-                            if (name.endsWith(".lua")) lua++;
-
-                            if (name.endsWith(".png")
-                                    || name.endsWith(".dds")
-                                    || name.endsWith(".jpg")
-                                    || name.endsWith(".jpeg")
-                                    || name.endsWith(".tga")) {
-                                textures++;
-                            }
-
-                            if (names.length() < 4000) {
-                                names.append(entry.getName())
-                                        .append("\n");
-                            }
-                        }
-
-                        zip.closeEntry();
-                    }
-                }
-
-                String result =
-                        "ЗВІТ АНАЛІЗУ МОДА\n\n"
-                        + "Файл: " + selectedFileName + "\n"
-                        + "Усього файлів: " + total + "\n"
-                        + "XML: " + xml + "\n"
-                        + "I3D: " + i3d + "\n"
-                        + "Lua: " + lua + "\n"
-                        + "Текстури: " + textures + "\n\n"
-                        + "СПИСОК ФАЙЛІВ:\n" + names
-                        + "\nСТАТУС:\n"
-                        + "Файли перевірено.\n"
-                        + "Повна сумісність із FS20 "
-                        + "потребує додаткової адаптації.\n";
-
-                runOnUiThread(() -> {
-                    report = result;
-                    status.setText(result);
-                    setBusy(false, null);
-                    toast("Аналіз завершено!");
-                });
-
-            } catch (Exception e) {
-                showError("Помилка аналізу: "
-                        + errorMessage(e));
-            }
-        });
-    }
-
     private void exportZip(Uri destination) {
         if (selectedZip == null || report.isEmpty()) {
             toast("Спочатку проаналізуй архів.");
@@ -386,22 +457,18 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             try {
                 InputStream input =
-                        getContentResolver()
-                                .openInputStream(source);
+                        getContentResolver().openInputStream(source);
 
                 if (input == null) {
-                    throw new Exception(
-                            "Не вдалося прочитати оригінальний ZIP.");
+                    throw new Exception("Не вдалося прочитати ZIP.");
                 }
 
                 OutputStream output =
-                        getContentResolver()
-                                .openOutputStream(destination);
+                        getContentResolver().openOutputStream(destination);
 
                 if (output == null) {
                     input.close();
-                    throw new Exception(
-                            "Не вдалося створити файл.");
+                    throw new Exception("Не вдалося створити файл.");
                 }
 
                 try (ZipInputStream zin =
@@ -413,10 +480,9 @@ public class MainActivity extends Activity {
                     byte[] buffer = new byte[8192];
 
                     while ((entry = zin.getNextEntry()) != null) {
-
                         String name = entry.getName();
 
-                        if (name.equals(
+                        if (name.equalsIgnoreCase(
                                 "FS20_MIGRATION_REPORT.txt")) {
                             zin.closeEntry();
                             continue;
@@ -439,9 +505,8 @@ public class MainActivity extends Activity {
                         zin.closeEntry();
                     }
 
-                    zout.putNextEntry(
-                            new ZipEntry(
-                                    "FS20_MIGRATION_REPORT.txt"));
+                    zout.putNextEntry(new ZipEntry(
+                            "FS20_MIGRATION_REPORT.txt"));
 
                     zout.write(reportCopy.getBytes(
                             StandardCharsets.UTF_8));
@@ -465,9 +530,7 @@ public class MainActivity extends Activity {
     }
 
     private void setBusy(boolean busy, String message) {
-        if (analyzeButton == null || saveButton == null) {
-            return;
-        }
+        if (analyzeButton == null || saveButton == null) return;
 
         analyzeButton.setEnabled(!busy);
         saveButton.setEnabled(!busy);
@@ -499,11 +562,12 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("FS19 → FS20 Converter")
                 .setMessage(
-                        "Версія: 2.1\n\n"
+                        "Версія: 3.0\n\n"
                         + "Автор і розробник: Vova Graf\n\n"
-                        + "Аналіз ZIP-архівів та "
-                        + "створення копій зі звітами.\n\n"
-                        + "Повна автоматична конвертація "
+                        + "Аналіз техніки, обладнання, "
+                        + "будівель і можливих карт.\n\n"
+                        + "Створення ZIP-копії зі звітом.\n\n"
+                        + "Автоматична конвертація "
                         + "ще розробляється."
                 )
                 .setPositiveButton("Зрозуміло", null)
@@ -518,7 +582,6 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams params =
                 new LinearLayout.LayoutParams(-1, -2);
-
         params.setMargins(0, 0, 0, dp(14));
         parent.addView(box, params);
 
@@ -535,21 +598,17 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams params =
                 new LinearLayout.LayoutParams(-1, dp(56));
-
         params.setMargins(0, 0, 0, dp(12));
         parent.addView(button, params);
 
         return button;
     }
 
-    private Button makeButton(
-            String label, boolean primary) {
-
+    private Button makeButton(String label, boolean primary) {
         Button button = new Button(this);
         button.setText(label);
         button.setTextSize(13);
-        button.setTypeface(
-                Typeface.DEFAULT, Typeface.BOLD);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setAllCaps(false);
         button.setGravity(Gravity.CENTER);
 
@@ -584,20 +643,16 @@ public class MainActivity extends Activity {
         view.setTextColor(color);
 
         if (bold) {
-            view.setTypeface(
-                    Typeface.DEFAULT, Typeface.BOLD);
+            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         }
 
         return view;
     }
 
-    private GradientDrawable round(
-            int color, int radius) {
-
+    private GradientDrawable round(int color, int radius) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
         shape.setCornerRadius(dp(radius));
-
         return shape;
     }
 
@@ -608,10 +663,7 @@ public class MainActivity extends Activity {
 
     private void toast(String message) {
         Toast.makeText(
-                this,
-                message,
-                Toast.LENGTH_LONG
-        ).show();
+                this, message, Toast.LENGTH_LONG).show();
     }
 
     @Override
