@@ -1,0 +1,17 @@
+
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.fs19fs20.converter'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.fs19fs20.converter'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+}
