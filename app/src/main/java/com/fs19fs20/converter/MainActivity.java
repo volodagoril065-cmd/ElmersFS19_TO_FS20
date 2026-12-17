@@ -10,7 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -54,11 +54,15 @@ public class MainActivity extends Activity {
         showHome();
     }
 
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
     private GradientDrawable shape(int color, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
-        d.setCornerRadius(radius);
-        d.setStroke(1, Color.rgb(75, 75, 75));
+        d.setCornerRadius(dp(radius));
+        d.setStroke(dp(1), Color.rgb(75, 75, 75));
         return d;
     }
 
@@ -67,7 +71,8 @@ public class MainActivity extends Activity {
         t.setText(value);
         t.setTextSize(size);
         t.setTextColor(color);
-        t.setPadding(12, 10, 12, 10);
+        t.setPadding(dp(12), dp(10), dp(12), dp(10));
+        t.setGravity(Gravity.CENTER_VERTICAL);
         return t;
     }
 
@@ -80,11 +85,13 @@ public class MainActivity extends Activity {
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setGravity(Gravity.CENTER);
         b.setBackground(shape(RED, 8));
-        b.setPadding(12, 17, 12, 17);
+        b.setPadding(dp(12), dp(10), dp(12), dp(10));
+        b.setMinHeight(dp(62));
+        b.setMinimumHeight(dp(62));
 
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 62);
-        p.setMargins(0, 7, 0, 7);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(62));
+        p.setMargins(0, dp(7), 0, dp(7));
         b.setLayoutParams(p);
         b.setOnClickListener(v -> action.run());
         return b;
@@ -94,17 +101,31 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
+        root.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(16, 12, 16, 22);
+        content.setGravity(Gravity.TOP);
+        content.setPadding(dp(14), dp(12), dp(14), dp(22));
+        content.setLayoutParams(new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView heading = text("ELMERS  |  " + title, 21, WHITE);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setGravity(Gravity.CENTER);
         heading.setBackground(shape(PANEL, 8));
-        content.addView(heading);
+
+        content.addView(heading, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
 
         scroll.addView(content);
         root.addView(scroll);
@@ -114,27 +135,32 @@ public class MainActivity extends Activity {
     private void addPanel(String title, String description) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(12, 12, 12, 12);
+        panel.setGravity(Gravity.CENTER);
+        panel.setPadding(dp(12), dp(12), dp(12), dp(12));
         panel.setBackground(shape(PANEL, 8));
 
         TextView name = text(title, 20, WHITE);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setGravity(Gravity.CENTER);
-        panel.addView(name);
+        panel.addView(name, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView desc = text(description, 13, GRAY);
         desc.setGravity(Gravity.CENTER);
-        panel.addView(desc);
+        panel.addView(desc, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        p.setMargins(0, 12, 0, 12);
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMargins(0, dp(12), 0, dp(12));
         content.addView(panel, p);
     }
 
     private void showHome() {
-        startScreen("FS19 → FS20  |  V4.5");
+        startScreen("FS19 → FS20  |  V4.6");
 
         TextView brand = text("FARMING SIMULATOR TOOLS", 12, GRAY);
         brand.setGravity(Gravity.CENTER);
@@ -144,22 +170,26 @@ public class MainActivity extends Activity {
                 "ELMERS FS19 → FS20 CONVERTER\n\n" +
                 "Інструменти для аналізу модів, карт і техніки");
 
-        content.addView(makeButton("▰  КОНВЕРТАЦІЯ МОДІВ", () -> showConverter()));
-        content.addView(makeButton("▰  КАРТИ", () ->
-                showCategory("КАРТИ",
+        content.addView(makeButton("КОНВЕРТАЦІЯ МОДІВ",
+                () -> showConverter()));
+        content.addView(makeButton("КАРТИ",
+                () -> showCategory("КАРТИ",
                 "Інформація про знайдені карти та їхні файли.")));
-        content.addView(makeButton("▰  ТЕХНІКА", () ->
-                showCategory("ТЕХНІКА",
+        content.addView(makeButton("ТЕХНІКА",
+                () -> showCategory("ТЕХНІКА",
                 "Інформація про знайдену техніку та її файли.")));
-        content.addView(makeButton("▰  ТЕКСТУРИ", () -> showTextures()));
-        content.addView(makeButton("▰  МОЇ ФАЙЛИ", () -> showFiles()));
-        content.addView(makeButton("▰  НАЛАШТУВАННЯ", () -> showSettings()));
+        content.addView(makeButton("ТЕКСТУРИ",
+                () -> showTextures()));
+        content.addView(makeButton("МОЇ ФАЙЛИ",
+                () -> showFiles()));
+        content.addView(makeButton("НАЛАШТУВАННЯ",
+                () -> showSettings()));
 
         addPanel("СТАТУС ПРОГРАМИ",
                 selectedName.isEmpty() ? "ZIP-файл ще не вибрано" :
                 "Останній файл: " + selectedName);
 
-        TextView footer = text("ELMERS  •  VOVA GRAF  •  VERSION 4.5",
+        TextView footer = text("ELMERS  •  VOVA GRAF  •  VERSION 4.6",
                 12, GRAY);
         footer.setGravity(Gravity.CENTER);
         content.addView(footer);
@@ -179,7 +209,8 @@ public class MainActivity extends Activity {
                 android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
         progressBar.setProgress(0);
-        content.addView(progressBar);
+        content.addView(progressBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(12)));
 
         progressText = text("Готовність: 0%", 13, GRAY);
         content.addView(progressText);
@@ -432,13 +463,13 @@ public class MainActivity extends Activity {
         startScreen("НАЛАШТУВАННЯ");
         content.addView(makeButton("←  ГОЛОВНЕ МЕНЮ", () -> showHome()));
         content.addView(text("Elmers FS19 → FS20 Converter", 17, WHITE));
-        content.addView(text("Версія: 4.5", 14, GRAY));
+        content.addView(text("Версія: 4.6", 14, GRAY));
         content.addView(text("Автор: Vova Graf", 14, GRAY));
 
         content.addView(makeButton("ПРО ПРОГРАМУ", () ->
                 new AlertDialog.Builder(this)
                         .setTitle("Elmers FS19 → FS20 Converter")
-                        .setMessage("Версія 4.5\nАвтор: Vova Graf\n\n" +
+                        .setMessage("Версія 4.6\nАвтор: Vova Graf\n\n" +
                                 "Програма аналізує ZIP-файли та створює звіт. " +
                                 "Повна автоматична конвертація FS19 у FS20 " +
                                 "ще розробляється.")
