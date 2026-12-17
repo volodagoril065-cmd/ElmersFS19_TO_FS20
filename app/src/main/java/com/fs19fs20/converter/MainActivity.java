@@ -5,10 +5,12 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -41,7 +43,9 @@ public class MainActivity extends Activity {
             Executors.newSingleThreadExecutor();
 
     private Uri selectedZip;
+    private String selectedFileName = "";
     private String report = "";
+
     private TextView status;
     private TextView fileInfo;
     private Button analyzeButton;
@@ -62,16 +66,18 @@ public class MainActivity extends Activity {
         layout.setPadding(dp(20), dp(28), dp(20), dp(24));
         scroll.addView(layout);
 
-        TextView brand = text(
-                "VOVA GRAF  •  ANDROID TOOL", 12, GREEN, true);
-        layout.addView(brand);
+        layout.addView(text(
+                "VOVA GRAF  •  ANDROID TOOL",
+                12, GREEN, true));
 
-        TextView title = text("FS19 → FS20", 32, WHITE, true);
+        TextView title = text(
+                "FS19 → FS20", 32, WHITE, true);
         title.setPadding(0, dp(10), 0, 0);
         layout.addView(title);
 
         TextView subtitle = text(
-                "MOD CONVERTER 2.0", 14, GREEN, true);
+                "MOD CONVERTER 2.1",
+                14, GREEN, true);
         subtitle.setPadding(0, dp(5), 0, dp(18));
         layout.addView(subtitle);
 
@@ -85,10 +91,12 @@ public class MainActivity extends Activity {
         LinearLayout fileCard = card(layout);
 
         fileCard.addView(text(
-                "ВИБРАНИЙ АРХІВ", 12, GREEN, true));
+                "ВИБРАНИЙ ZIP-АРХІВ",
+                12, GREEN, true));
 
         fileInfo = text(
-                "Файл ще не вибрано", 15, WHITE, false);
+                "Файл ще не вибрано",
+                15, WHITE, false);
         fileInfo.setPadding(0, dp(10), 0, 0);
         fileCard.addView(fileInfo);
 
@@ -110,7 +118,8 @@ public class MainActivity extends Activity {
         LinearLayout resultCard = card(layout);
 
         resultCard.addView(text(
-                "СТАТУС ПРОГРАМИ", 12, GREEN, true));
+                "СТАТУС ПРОГРАМИ",
+                12, GREEN, true));
 
         status = text(
                 "Очікування вибору ZIP-архіву.",
@@ -127,7 +136,7 @@ public class MainActivity extends Activity {
         layout.addView(about, aboutParams);
 
         TextView footer = text(
-                "Розроблено Vova Graf  •  Версія 2.0",
+                "Розроблено Vova Graf  •  Версія 2.1",
                 12, MUTED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(12), 0, dp(8));
@@ -144,6 +153,56 @@ public class MainActivity extends Activity {
         intent.setType("application/zip");
 
         startActivityForResult(intent, PICK_ZIP);
+    }
+
+    private String getDisplayName(Uri uri) {
+        Cursor cursor = null;
+
+        try {
+            cursor = getContentResolver().query(
+                    uri,
+                    null,
+                    null,
+                    null,
+                    null);
+
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(
+                        OpenableColumns.DISPLAY_NAME);
+
+                if (index >= 0) {
+                    return cursor.getString(index);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
+
+        String path = uri.getLastPathSegment();
+        return path == null ? "ZIP-архів" : path;
+    }
+
+    private boolean isValidZip(Uri uri) {
+        try {
+            InputStream input =
+                    getContentResolver().openInputStream(uri);
+
+            if (input == null) return false;
+
+            try (ZipInputStream zip =
+                         new ZipInputStream(input)) {
+
+                ZipEntry entry = zip.getNextEntry();
+
+                return entry != null;
+            }
+
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void saveZip() {
@@ -166,7 +225,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(
-            int requestCode, int resultCode, Intent data) {
+            int requestCode,
+            int resultCode,
+            Intent data) {
 
         super.onActivityResult(requestCode, resultCode, data);
 
@@ -180,7 +241,18 @@ public class MainActivity extends Activity {
 
         if (requestCode == PICK_ZIP) {
 
-            selectedZip = uri;
+            String name = getDisplayName(uri);
+
+            if (!name.toLowerCase().endsWith(".zip")) {
+                toast("Вибери файл із розширенням .zip");
+                return;
+            }
+
+            if (!isValidZip(uri)) {
+                toast("Архів не вдалося перевірити. "
+                        + "Можливо, файл пошкоджений або порожній.");
+                return;
+            }
 
             try {
                 int flags = data.getFlags()
@@ -189,17 +261,18 @@ public class MainActivity extends Activity {
                 getContentResolver()
                         .takePersistableUriPermission(uri, flags);
             } catch (Exception ignored) {
-                // Доступ до вибраного файлу може бути тимчасовим.
             }
 
-            String name = uri.getLastPathSegment();
-
-            fileInfo.setText(name == null
-                    ? "ZIP-архів вибрано"
-                    : name);
-
+            selectedZip = uri;
+            selectedFileName = name;
             report = "";
-            status.setText("Архів вибрано. Запусти аналіз.");
+
+            fileInfo.setText(selectedFileName);
+            status.setText(
+                    "ZIP-архів перевірено. "
+                    + "Можна запускати аналіз.");
+
+            toast("ZIP-архів успішно вибрано!");
 
         } else if (requestCode == SAVE_ZIP) {
 
@@ -273,6 +346,7 @@ public class MainActivity extends Activity {
 
                 String result =
                         "ЗВІТ АНАЛІЗУ МОДА\n\n"
+                        + "Файл: " + selectedFileName + "\n"
                         + "Усього файлів: " + total + "\n"
                         + "XML: " + xml + "\n"
                         + "I3D: " + i3d + "\n"
@@ -348,9 +422,7 @@ public class MainActivity extends Activity {
                             continue;
                         }
 
-                        ZipEntry newEntry =
-                                new ZipEntry(name);
-
+                        ZipEntry newEntry = new ZipEntry(name);
                         zout.putNextEntry(newEntry);
 
                         if (!entry.isDirectory()) {
@@ -427,7 +499,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("FS19 → FS20 Converter")
                 .setMessage(
-                        "Версія: 2.0\n\n"
+                        "Версія: 2.1\n\n"
                         + "Автор і розробник: Vova Graf\n\n"
                         + "Аналіз ZIP-архівів та "
                         + "створення копій зі звітами.\n\n"
@@ -482,8 +554,7 @@ public class MainActivity extends Activity {
         button.setGravity(Gravity.CENTER);
 
         if (primary) {
-            button.setTextColor(
-                    Color.rgb(15, 25, 12));
+            button.setTextColor(Color.rgb(15, 25, 12));
             button.setBackground(round(GREEN, 14));
         } else {
             button.setTextColor(GREEN);
@@ -496,9 +567,7 @@ public class MainActivity extends Activity {
     private void addSectionTitle(
             LinearLayout layout, String label) {
 
-        TextView heading =
-                text(label, 12, GREEN, true);
-
+        TextView heading = text(label, 12, GREEN, true);
         heading.setPadding(0, dp(12), 0, dp(12));
         layout.addView(heading);
     }
@@ -525,9 +594,7 @@ public class MainActivity extends Activity {
     private GradientDrawable round(
             int color, int radius) {
 
-        GradientDrawable shape =
-                new GradientDrawable();
-
+        GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
         shape.setCornerRadius(dp(radius));
 
