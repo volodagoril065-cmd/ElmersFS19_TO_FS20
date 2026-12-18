@@ -4,11 +4,14 @@ package com.fs19fs20.converter;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -21,246 +24,344 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
 
     private static final int PICK_ZIP = 1001;
 
+    private final int BLACK = Color.rgb(10, 10, 10);
+    private final int PANEL = Color.rgb(27, 27, 27);
+    private final int RED = Color.rgb(220, 0, 25);
+    private final int WHITE = Color.WHITE;
+    private final int GRAY = Color.rgb(185, 185, 185);
+
     private LinearLayout root;
     private TextView statusText;
-    private TextView resultText;
+    private TextView filesText;
+    private TextView missingText;
     private ProgressBar progressBar;
+    private Button reportButton;
 
-    private File selectedFile;
     private String lastReport = "Конвертацій ще не було.";
-
-    private final int BG = Color.rgb(12, 12, 12);
-    private final int PANEL = Color.rgb(30, 30, 30);
-    private final int RED = Color.rgb(210, 25, 35);
-    private final int WHITE = Color.WHITE;
-    private final int GRAY = Color.rgb(175, 175, 175);
+    private String selectedName = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        getWindow().setStatusBarColor(BLACK);
+        getWindow().setNavigationBarColor(BLACK);
+
         buildInterface();
     }
 
     private void buildInterface() {
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BG);
+        scroll.setBackgroundColor(BLACK);
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(24));
-        root.setBackgroundColor(BG);
+        root.setPadding(dp(12), dp(12), dp(12), dp(18));
+        root.setBackgroundColor(BLACK);
 
         scroll.addView(root);
         setContentView(scroll);
 
         addHeader();
         addBanner();
+
         addSectionTitle("ГОЛОВНЕ МЕНЮ");
 
         addTileRow(
-                "КОНВЕРТАЦІЯ МОДІВ",
-                "Перевірка та підготовка ZIP",
-                "КАРТИ",
-                "Робота з файлами карт"
+                "⚙",
+                "КОНВЕРТАЦІЯ\nМОДІВ",
+                "Вибір ZIP та аналіз"
         );
 
         addTileRow(
+                "▣",
+                "КАРТИ",
+                "Робота з картами"
+        );
+
+        addTileRow(
+                "🚜",
                 "ТЕХНІКА",
-                "Файли техніки та моделей",
+                "Трактори та обладнання"
+        );
+
+        addTileRow(
+                "▦",
                 "ТЕКСТУРИ",
                 "Перевірка текстур"
         );
 
         addTileRow(
+                "📁",
                 "МОЇ ФАЙЛИ",
-                "Збережені звіти",
+                "Звіти та результати"
+        );
+
+        addTileRow(
+                "🔧",
                 "НАЛАШТУВАННЯ",
                 "Інформація про програму"
         );
 
-        addSectionTitle("ОСТАННЯ КОНВЕРТАЦІЯ");
-
-        LinearLayout panel = createPanel();
-        
-
-        statusText = addText(panel,
-                "Очікування ZIP-мода",
-                16, WHITE, true);
-
-        progressBar = new ProgressBar(this, null,
-                android.R.attr.progressBarStyleHorizontal);
-        progressBar.setMax(100);
-        progressBar.setProgress(0);
-        progressBar.setProgressTintList(
-                android.content.res.ColorStateList.valueOf(RED));
-        panel.addView(progressBar,
-                new LinearLayout.LayoutParams(
-                        -1, dp(8)));
-
-        resultText = addText(panel,
-                "Оброблено файлів: 0\nВідсутніх посилань: 0",
-                13, GRAY, false);
-
-        Button reportButton = createButton("ВІДКРИТИ ЗВІТ");
-        panel.addView(reportButton);
-        reportButton.setOnClickListener(v -> showReport());
-
+        addLastConversionPanel();
         addFooter();
     }
 
     private void addHeader() {
-        TextView title = new TextView(this);
-        title.setText("ELMERS FS19 → FS20");
-        title.setTextColor(WHITE);
-        title.setTextSize(23);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setGravity(Gravity.CENTER);
-        root.addView(title);
 
-        TextView subtitle = new TextView(this);
-        subtitle.setText("CONVERTER 6.0");
-        subtitle.setTextColor(RED);
-        subtitle.setTextSize(14);
-        subtitle.setGravity(Gravity.CENTER);
-        subtitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        root.addView(subtitle);
+        TextView title = new TextView(this);
+        title.setText("ELMERS FS19  →  FS20");
+        title.setTextColor(WHITE);
+        title.setTextSize(27);
+        title.setGravity(Gravity.CENTER);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
+        root.addView(title, new LinearLayout.LayoutParams(
+                -1, dp(55)));
+
+        TextView version = new TextView(this);
+        version.setText("VERSION 6.0");
+        version.setTextColor(WHITE);
+        version.setTextSize(23);
+        version.setGravity(Gravity.CENTER);
+        version.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        version.setBackground(gradient(RED, RED, 4));
+
+        LinearLayout.LayoutParams versionParams =
+                new LinearLayout.LayoutParams(-1, dp(43));
+
+        versionParams.setMargins(0, dp(3), 0, dp(10));
+        root.addView(version, versionParams);
 
         TextView author = new TextView(this);
         author.setText("Автор: Vova Graf");
         author.setTextColor(GRAY);
-        author.setTextSize(12);
+        author.setTextSize(17);
         author.setGravity(Gravity.CENTER);
+        author.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
         root.addView(author);
     }
 
     private void addBanner() {
-        ImageView image = new ImageView(this);
-        image.setImageResource(R.drawable.hero_tractor);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setGravity(Gravity.CENTER);
+        banner.setBackground(gradient(
+                Color.rgb(45, 45, 45),
+                Color.rgb(15, 15, 15),
+                16
+        ));
 
         LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(
-                        -1, dp(165));
-        params.setMargins(0, dp(16), 0, dp(12));
+                new LinearLayout.LayoutParams(-1, dp(210));
 
-        image.setBackground(background(PANEL, 16));
-        image.setClipToOutline(true);
-        root.addView(image, params);
+        params.setMargins(0, dp(14), 0, dp(12));
+
+        try {
+            ImageView image = new ImageView(this);
+            image.setImageResource(R.drawable.hero_tractor);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setBackground(gradient(PANEL, PANEL, 16));
+            image.setClipToOutline(true);
+
+            banner.addView(image, new LinearLayout.LayoutParams(
+                    -1, -1));
+
+        } catch (Exception e) {
+            TextView fallback = new TextView(this);
+            fallback.setText("CASE IH");
+            fallback.setTextColor(RED);
+            fallback.setTextSize(42);
+            fallback.setGravity(Gravity.CENTER);
+            fallback.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            banner.addView(fallback);
+        }
+
+        root.addView(banner, params);
     }
 
-    private void addSectionTitle(String text) {
+    private void addSectionTitle(String value) {
+
         TextView title = new TextView(this);
-        title.setText(text);
+        title.setText(value);
         title.setTextColor(RED);
-        title.setTextSize(15);
+        title.setTextSize(17);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
 
         LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(
-                        -1, -2);
-        params.setMargins(0, dp(18), 0, dp(10));
+                new LinearLayout.LayoutParams(-1, -2);
+
+        params.setMargins(dp(3), dp(14), 0, dp(12));
         root.addView(title, params);
     }
 
     private void addTileRow(
-            String first,
-            String firstDescription,
-            String second,
-            String secondDescription) {
+            String icon,
+            String title,
+            String description) {
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-
-        LinearLayout.LayoutParams rowParams =
-                new LinearLayout.LayoutParams(-1, -2);
-        rowParams.setMargins(0, 0, 0, dp(10));
-        root.addView(row, rowParams);
-
-        Button one = createTile(first, firstDescription);
-        Button two = createTile(second, secondDescription);
-
-        LinearLayout.LayoutParams tileParams =
-                new LinearLayout.LayoutParams(0, dp(112), 1);
-
-        tileParams.setMargins(0, 0, dp(6), 0);
-        row.addView(one, tileParams);
-
-        LinearLayout.LayoutParams secondParams =
-                new LinearLayout.LayoutParams(0, dp(112), 1);
-        secondParams.setMargins(dp(6), 0, 0, 0);
-        row.addView(two, secondParams);
-
-        one.setOnClickListener(v -> handleTile(first));
-        two.setOnClickListener(v -> handleTile(second));
-    }
-
-    private Button createTile(String title, String description) {
         Button button = new Button(this);
-        button.setText(title + "\n\n" + description);
+
+        button.setText(icon + "     " + title +
+                "\n\n" + description);
+
         button.setTextColor(WHITE);
-        button.setTextSize(12);
+        button.setTextSize(15);
         button.setGravity(Gravity.CENTER);
         button.setAllCaps(false);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setBackground(background(PANEL, 14));
-        return button;
+        button.setBackground(gradient(
+                Color.rgb(38, 38, 38),
+                Color.rgb(18, 18, 18),
+                15
+        ));
+
+        button.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(-1, dp(91));
+
+        params.setMargins(0, dp(5), 0, dp(5));
+
+        root.addView(button, params);
+
+        button.setOnClickListener(v -> {
+            if (title.contains("КОНВЕРТАЦІЯ")) {
+                chooseZip();
+            } else if (title.equals("КАРТИ")) {
+                showMaps();
+            } else if (title.equals("ТЕХНІКА")) {
+                showVehicles();
+            } else if (title.equals("ТЕКСТУРИ")) {
+                showTextures();
+            } else if (title.equals("МОЇ ФАЙЛИ")) {
+                showFiles();
+            } else if (title.equals("НАЛАШТУВАННЯ")) {
+                showSettings();
+            }
+        });
     }
 
-    private void handleTile(String title) {
-        if (title.equals("КОНВЕРТАЦІЯ МОДІВ")) {
-            chooseZip();
-        } else if (title.equals("МОЇ ФАЙЛИ")) {
-            showReport();
-        } else if (title.equals("НАЛАШТУВАННЯ")) {
-            showAbout();
-        } else if (title.equals("КАРТИ")) {
-            showInfo("КАРТИ",
-                    "Цей розділ підготовлений для подальшої роботи з файлами карт.");
-        } else if (title.equals("ТЕХНІКА")) {
-            showInfo("ТЕХНІКА",
-                    "Цей розділ призначений для перевірки файлів техніки.");
-        } else if (title.equals("ТЕКСТУРИ")) {
-            showInfo("ТЕКСТУРИ",
-                    "Перевірка посилань на текстури виконується під час аналізу ZIP-мода.");
-        }
+    private void addLastConversionPanel() {
+
+        addSectionTitle("ОСТАННЯ КОНВЕРТАЦІЯ");
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(14), dp(16), dp(14), dp(14));
+        panel.setBackground(gradient(
+                Color.rgb(32, 32, 32),
+                Color.rgb(15, 15, 15),
+                16
+        ));
+
+        LinearLayout.LayoutParams panelParams =
+                new LinearLayout.LayoutParams(-1, -2);
+
+        panelParams.setMargins(0, dp(5), 0, dp(10));
+        root.addView(panel, panelParams);
+
+        TextView heading = new TextView(this);
+        heading.setText("ОСТАННЯ КОНВЕРТАЦІЯ");
+        heading.setTextColor(WHITE);
+        heading.setTextSize(20);
+        heading.setGravity(Gravity.CENTER);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
+        panel.addView(heading);
+
+        statusText = new TextView(this);
+        statusText.setText("Очікування ZIP-мода...");
+        statusText.setTextColor(WHITE);
+        statusText.setTextSize(17);
+        statusText.setGravity(Gravity.CENTER);
+
+        LinearLayout.LayoutParams statusParams =
+                new LinearLayout.LayoutParams(-1, -2);
+
+        statusParams.setMargins(0, dp(12), 0, dp(10));
+        panel.addView(statusText, statusParams);
+
+        progressBar = new ProgressBar(
+                this,
+                null,
+                android.R.attr.progressBarStyleHorizontal
+        );
+
+        progressBar.setMax(100);
+        progressBar.setProgress(0);
+        progressBar.setProgressTintList(
+                ColorStateList.valueOf(RED));
+
+        panel.addView(progressBar,
+                new LinearLayout.LayoutParams(-1, dp(9)));
+
+        filesText = createPanelText("Оброблено файлів: 0");
+        missingText = createPanelText("Відсутніх посилань: 0");
+
+        LinearLayout.LayoutParams textParams =
+                new LinearLayout.LayoutParams(-1, -2);
+
+        textParams.setMargins(0, dp(13), 0, dp(4));
+
+        panel.addView(filesText, textParams);
+        panel.addView(missingText);
+
+        reportButton = createButton("▤   ВІДКРИТИ ЗВІТ");
+        reportButton.setEnabled(true);
+
+        LinearLayout.LayoutParams buttonParams =
+                new LinearLayout.LayoutParams(-1, dp(58));
+
+        buttonParams.setMargins(0, dp(15), 0, 0);
+
+        panel.addView(reportButton, buttonParams);
+
+        reportButton.setOnClickListener(v -> showReport());
+    }
+
+    private TextView createPanelText(String value) {
+
+        TextView text = new TextView(this);
+        text.setText(value);
+        text.setTextColor(WHITE);
+        text.setTextSize(15);
+        text.setGravity(Gravity.CENTER);
+
+        return text;
     }
 
     private void chooseZip() {
+
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.setType("application/zip");
+        intent.setType("*/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
         try {
             startActivityForResult(intent, PICK_ZIP);
         } catch (Exception e) {
-            intent.setType("*/*");
-            startActivityForResult(intent, PICK_ZIP);
+            showInfo("ПОМИЛКА",
+                    "Не вдалося відкрити вибір файлу.");
         }
     }
 
     @Override
     protected void onActivityResult(
-            int requestCode, int resultCode, Intent data) {
+            int requestCode,
+            int resultCode,
+            Intent data) {
+
         super.onActivityResult(requestCode, resultCode, data);
 
         if (requestCode == PICK_ZIP &&
@@ -268,65 +369,90 @@ public class MainActivity extends Activity {
                 data != null &&
                 data.getData() != null) {
 
-            try {
-                selectedFile = copySelectedFile(data.getData());
-                statusText.setText("Вибрано: " +
-                        selectedFile.getName());
+            Uri uri = data.getData();
 
-                analyzeZip(selectedFile);
+            selectedName = getFileName(uri);
 
-            } catch (Exception e) {
-                showInfo("ПОМИЛКА",
-                        "Не вдалося відкрити файл: " + e.getMessage());
-            }
+            statusText.setText("Вибрано: " + selectedName);
+            progressBar.setProgress(0);
+
+            analyzeMod(uri);
         }
     }
 
-    private File copySelectedFile(Uri uri) throws Exception {
-        File output = new File(
-                getCacheDir(),
-                "selected_mod.zip");
+    private String getFileName(Uri uri) {
 
-        try (InputStream input =
-                     getContentResolver().openInputStream(uri);
-             FileOutputStream stream =
-                     new FileOutputStream(output)) {
+        String name = "mod.zip";
 
-            if (input == null) {
-                throw new Exception("Не вдалося прочитати файл.");
+        try (Cursor cursor = getContentResolver().query(
+                uri,
+                null,
+                null,
+                null,
+                null)) {
+
+            if (cursor != null &&
+                    cursor.moveToFirst()) {
+
+                int index = cursor.getColumnIndex(
+                        OpenableColumns.DISPLAY_NAME);
+
+                if (index >= 0) {
+                    name = cursor.getString(index);
+                }
             }
 
-            byte[] buffer = new byte[8192];
-            int count;
-
-            while ((count = input.read(buffer)) != -1) {
-                stream.write(buffer, 0, count);
-            }
+        } catch (Exception ignored) {
         }
 
-        return output;
+        return name;
     }
 
-    private void analyzeZip(File file) {
-        progressBar.setProgress(10);
-        statusText.setText("Аналіз ZIP-мода...");
+    private void analyzeMod(Uri uri) {
+
+        statusText.setText("АНАЛІЗ МОДА...");
+        progressBar.setIndeterminate(true);
 
         new Thread(() -> {
+
             String report;
 
             try {
-                report = performAnalysis(file);
+                report = ModConverter.analyze(
+                        MainActivity.this,
+                        uri
+                );
             } catch (Exception e) {
-                report = "ПОМИЛКА АНАЛІЗУ\n" + e.getMessage();
+                report = "ПОМИЛКА АНАЛІЗУ:\n" +
+                        e.getMessage();
             }
 
-            final String finalReport = report;
+            final String result = report;
 
             runOnUiThread(() -> {
-                lastReport = finalReport;
+
+                lastReport = result;
+
+                progressBar.setIndeterminate(false);
                 progressBar.setProgress(100);
-                statusText.setText("Аналіз завершено");
-                resultText.setText(getSummary(finalReport));
+
+                statusText.setText("АНАЛІЗ ЗАВЕРШЕНО");
+
+                filesText.setText(
+                        "Оброблено файлів: " +
+                                extractNumber(
+                                        result,
+                                        "Файлів в архіві: "
+                                )
+                );
+
+                missingText.setText(
+                        "Відсутніх посилань: " +
+                                extractNumber(
+                                        result,
+                                        "ВІДСУТНІ ЗАЛЕЖНОСТІ: "
+                                )
+                );
 
                 Toast.makeText(
                         MainActivity.this,
@@ -334,195 +460,30 @@ public class MainActivity extends Activity {
                         Toast.LENGTH_LONG
                 ).show();
             });
+
         }).start();
     }
 
-    private String performAnalysis(File file) throws Exception {
-        int total = 0;
-        int xmlCount = 0;
-        int i3dCount = 0;
-        int textureCount = 0;
-        int otherCount = 0;
-
-        Map<String, ZipEntry> entries = new LinkedHashMap<>();
-        Set<String> references = new LinkedHashSet<>();
-
-        Pattern pattern = Pattern.compile(
-                "(?i)([A-Za-z0-9_./\\\\ -]+\\.(?:png|dds|jpg|jpeg|tga|i3d|xml|grle|gdm|shapes|wav|ogg))"
-        );
-
-        try (ZipFile zip = new ZipFile(file)) {
-            java.util.Enumeration<? extends ZipEntry> enumeration =
-                    zip.entries();
-
-            while (enumeration.hasMoreElements()) {
-                ZipEntry entry = enumeration.nextElement();
-
-                if (entry.isDirectory()) {
-                    continue;
-                }
-
-                total++;
-
-                String name = normalizePath(entry.getName());
-                entries.put(name, entry);
-
-                String lower = name.toLowerCase(Locale.ROOT);
-
-                if (lower.endsWith(".xml")) {
-                    xmlCount++;
-                } else if (lower.endsWith(".i3d")) {
-                    i3dCount++;
-                } else if (isTexture(lower)) {
-                    textureCount++;
-                } else {
-                    otherCount++;
-                }
-            }
-
-            for (Map.Entry<String, ZipEntry> item :
-                    entries.entrySet()) {
-
-                String name = item.getKey();
-
-                if (!name.endsWith(".xml") &&
-                        !name.endsWith(".i3d")) {
-                    continue;
-                }
-
-                ZipEntry entry = item.getValue();
-
-                try (InputStream input = zip.getInputStream(entry);
-                     BufferedReader reader = new BufferedReader(
-                             new InputStreamReader(input))) {
-
-                    String line;
-
-                    while ((line = reader.readLine()) != null) {
-                        Matcher matcher = pattern.matcher(line);
-
-                        while (matcher.find()) {
-                            String reference =
-                                    normalizePath(matcher.group(1));
-
-                            if (!reference.isEmpty()) {
-                                references.add(reference);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Set<String> missing = new LinkedHashSet<>();
-
-        for (String reference : references) {
-            if (!isPresent(reference, entries)) {
-                missing.add(reference);
-            }
-        }
-
-        StringBuilder report = new StringBuilder();
-
-        report.append("ELMERS FS19 → FS20 CONVERTER 6.0\n");
-        report.append("Автор: Vova Graf\n\n");
-
-        report.append("ФАЙЛ: ").append(file.getName()).append("\n\n");
-
-        report.append("СТАТИСТИКА:\n");
-        report.append("Усього файлів: ").append(total).append("\n");
-        report.append("XML: ").append(xmlCount).append("\n");
-        report.append("I3D: ").append(i3dCount).append("\n");
-        report.append("Текстури: ").append(textureCount).append("\n");
-        report.append("Інші файли: ").append(otherCount).append("\n\n");
-
-        report.append("ЗНАЙДЕНО ПОСИЛАНЬ: ")
-                .append(references.size()).append("\n");
-
-        report.append("ВІДСУТНІ ПОСИЛАННЯ: ")
-                .append(missing.size()).append("\n\n");
-
-        report.append("СПИСОК ВІДСУТНІХ ФАЙЛІВ:\n");
-
-        if (missing.isEmpty()) {
-            report.append("Не знайдено.\n");
-        } else {
-            for (String item : missing) {
-                report.append("- ").append(item).append("\n");
-            }
-        }
-
-        report.append("\nРЕЗУЛЬТАТ:\n");
-        report.append("Виконано перевірку структури ZIP-мода.\n");
-        report.append("Цей звіт не підтверджує повну сумісність із FS20.\n");
-        report.append("Моделі, матеріали, XML та текстури потребують ");
-        report.append("окремої перевірки та тестування у грі.\n");
-
-        return report.toString();
-    }
-
-    private boolean isTexture(String name) {
-        return name.endsWith(".png") ||
-                name.endsWith(".dds") ||
-                name.endsWith(".jpg") ||
-                name.endsWith(".jpeg") ||
-                name.endsWith(".tga");
-    }
-
-    private String normalizePath(String path) {
-        if (path == null) return "";
-
-        String value = path.trim().replace('\\', '/');
-
-        while (value.startsWith("./")) {
-            value = value.substring(2);
-        }
-
-        while (value.startsWith("/")) {
-            value = value.substring(1);
-        }
-
-        return value.toLowerCase(Locale.ROOT);
-    }
-
-    private boolean isPresent(
-            String reference,
-            Map<String, ZipEntry> entries) {
-
-        if (entries.containsKey(reference)) {
-            return true;
-        }
-
-        for (String name : entries.keySet()) {
-            if (name.endsWith("/" + reference) ||
-                    reference.endsWith("/" + name)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private String getSummary(String report) {
-        int total = extractNumber(report, "Усього файлів: ");
-        int missing = extractNumber(report, "ВІДСУТНІ ПОСИЛАННЯ: ");
-
-        return "Оброблено файлів: " + total +
-                "\nВідсутніх посилань: " + missing;
-    }
-
     private int extractNumber(String text, String key) {
+
         try {
             int start = text.indexOf(key);
-            if (start < 0) return 0;
+
+            if (start < 0) {
+                return 0;
+            }
 
             start += key.length();
+
             int end = text.indexOf("\n", start);
 
-            if (end < 0) end = text.length();
+            if (end < 0) {
+                end = text.length();
+            }
 
             return Integer.parseInt(
-                    text.substring(start, end).trim());
+                    text.substring(start, end).trim()
+            );
 
         } catch (Exception e) {
             return 0;
@@ -530,9 +491,20 @@ public class MainActivity extends Activity {
     }
 
     private void showReport() {
+
+        ScrollView scroll = new ScrollView(this);
+
+        TextView text = new TextView(this);
+        text.setText(lastReport);
+        text.setTextColor(WHITE);
+        text.setTextSize(14);
+        text.setPadding(dp(15), dp(12), dp(15), dp(12));
+
+        scroll.addView(text);
+
         new AlertDialog.Builder(this)
                 .setTitle("ЗВІТ ПРО АНАЛІЗ")
-                .setMessage(lastReport)
+                .setView(scroll)
                 .setPositiveButton("ЗАКРИТИ", null)
                 .setNeutralButton("ЗБЕРЕГТИ", (dialog, which) ->
                         saveReport())
@@ -540,43 +512,103 @@ public class MainActivity extends Activity {
     }
 
     private void saveReport() {
+
         try {
             File directory = new File(
                     getExternalFilesDir(null),
-                    "ElmersReports");
+                    "ElmersReports"
+            );
 
-            if (!directory.exists()) {
-                directory.mkdirs();
+            if (!directory.exists() &&
+                    !directory.mkdirs()) {
+                throw new Exception(
+                        "Не вдалося створити папку звітів."
+                );
             }
 
-            File reportFile = new File(
+            File file = new File(
                     directory,
-                    "report.txt");
+                    "report_" + System.currentTimeMillis() +
+                            ".txt"
+            );
 
             try (FileOutputStream output =
-                         new FileOutputStream(reportFile)) {
-                output.write(lastReport.getBytes("UTF-8"));
+                         new FileOutputStream(file)) {
+
+                output.write(
+                        lastReport.getBytes(StandardCharsets.UTF_8)
+                );
             }
 
-            showInfo("ЗБЕРЕЖЕНО",
-                    "Звіт збережено:\n" +
-                            reportFile.getAbsolutePath());
+            showInfo(
+                    "ЗВІТ ЗБЕРЕЖЕНО",
+                    "Файл:\n" + file.getAbsolutePath()
+            );
 
         } catch (Exception e) {
-            showInfo("ПОМИЛКА", e.getMessage());
+            showInfo("ПОМИЛКА ЗБЕРЕЖЕННЯ",
+                    e.getMessage());
         }
     }
 
-    private void showAbout() {
-        showInfo("ELMERS CONVERTER 6.0",
-                "Назва: Elmers FS19 → FS20 Converter\n" +
-                "Автор: Vova Graf\n" +
-                "Версія: 6.0\n\n" +
-                "Програма аналізує ZIP-моди, " +
-                "перевіряє файли та формує звіти.");
+    private void showMaps() {
+
+        showInfo(
+                "КАРТИ",
+                "Розділ підготовлений для окремої системи " +
+                        "аналізу та конвертації карт.\n\n" +
+                        "Підтримку карт розроблятимемо окремим етапом."
+        );
+    }
+
+    private void showVehicles() {
+
+        showInfo(
+                "ТЕХНІКА",
+                "Розділ техніки.\n\n" +
+                        "Трактори, комбайни, причепи, " +
+                        "навантажувачі та обладнання.\n\n" +
+                        "Перевірка файлів виконується через аналіз ZIP."
+        );
+    }
+
+    private void showTextures() {
+
+        showInfo(
+                "ТЕКСТУРИ",
+                "Розділ перевірки текстур.\n\n" +
+                        "DDS, PNG, JPG, TGA.\n\n" +
+                        "Автоматичну зміну форматів додамо після " +
+                        "перевірки сумісності з FS20 V8."
+        );
+    }
+
+    private void showFiles() {
+
+        showInfo(
+                "МОЇ ФАЙЛИ",
+                "Тут можна переглянути останній звіт " +
+                        "через кнопку «Відкрити звіт».\n\n" +
+                        "Збережені звіти знаходяться в папці " +
+                        "ElmersReports у файлах програми."
+        );
+    }
+
+    private void showSettings() {
+
+        showInfo(
+                "ELMERS CONVERTER 6.0",
+                "ELMERS FS19 → FS20\n\n" +
+                        "Автор: Vova Graf\n" +
+                        "Версія: 6.0\n" +
+                        "Ціль: Farming Simulator 20 V8\n\n" +
+                        "Версія гри: 0.0.0.63\n\n" +
+                        "Програма перебуває в розробці."
+        );
     }
 
     private void showInfo(String title, String message) {
+
         new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
@@ -584,80 +616,67 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private LinearLayout createPanel() {
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(14), dp(14), dp(14), dp(14));
-        panel.setBackground(background(PANEL, 14));
+    private Button createButton(String value) {
 
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(-1, -2);
-
-        params.setMargins(0, 0, 0, dp(12));
-        root.addView(panel, params);
-
-        return panel;
-    }
-
-    private TextView addText(
-            LinearLayout parent,
-            String value,
-            int size,
-            int color,
-            boolean bold) {
-
-        TextView text = new TextView(this);
-        text.setText(value);
-        text.setTextSize(size);
-        text.setTextColor(color);
-
-        if (bold) {
-            text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        }
-
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(-1, -2);
-
-        params.setMargins(0, 0, 0, dp(12));
-        parent.addView(text, params);
-
-        return text;
-    }
-
-    private Button createButton(String text) {
         Button button = new Button(this);
-        button.setText(text);
+
+        button.setText(value);
         button.setTextColor(WHITE);
-        button.setTextSize(13);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextSize(17);
         button.setAllCaps(false);
-        button.setBackground(background(RED, 12));
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setBackground(gradient(RED,
+                Color.rgb(150, 0, 15), 12));
+
         return button;
     }
 
-    private GradientDrawable background(int color, int radius) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
+    private GradientDrawable gradient(
+            int first,
+            int second,
+            int radius) {
+
+        GradientDrawable drawable =
+                new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{first, second}
+                );
+
         drawable.setCornerRadius(dp(radius));
+        drawable.setStroke(dp(2), RED);
+
         return drawable;
     }
 
-    private int dp(int value) {
-        return (int) (value *
-                getResources().getDisplayMetrics().density);
-    }
-
     private void addFooter() {
+
         TextView footer = new TextView(this);
-        footer.setText("ELMERS FS19 → FS20\nVova Graf • Version 6.0");
+
+        footer.setText(
+                "ELMERS FS19  →  FS20\n" +
+                        "Vova Graf  •  Version 6.0"
+        );
+
         footer.setTextColor(GRAY);
-        footer.setTextSize(11);
+        footer.setTextSize(13);
         footer.setGravity(Gravity.CENTER);
+        footer.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
 
         LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(-1, -2);
+                new LinearLayout.LayoutParams(-1, dp(65));
 
-        params.setMargins(0, dp(20), 0, dp(10));
+        params.setMargins(0, dp(12), 0, 0);
+
         root.addView(footer, params);
+    }
+
+    private int dp(int value) {
+
+        return (int) (
+                value *
+                        getResources()
+                                .getDisplayMetrics()
+                                .density
+        );
     }
 }
