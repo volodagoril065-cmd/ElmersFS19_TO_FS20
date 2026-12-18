@@ -40,6 +40,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 public class MainActivity extends Activity {
+
     private static final int PICK_ZIP = 100;
     private static final int SAVE_ZIP = 101;
     private static final int MAX_XML_BYTES = 2 * 1024 * 1024;
@@ -49,11 +50,14 @@ public class MainActivity extends Activity {
     private LinearLayout content;
     private TextView fileText, statusText, resultText, progressText;
     private ProgressBar progressBar;
+
     private Uri selectedZip;
     private String selectedName = "";
     private String analysisReport = "Аналіз ще не виконаний.";
+
     private int foundFiles = 0;
     private int missingReferenceCount = 0;
+
     private final ArrayList<String> detectedFiles = new ArrayList<>();
 
     private final int BG = Color.rgb(12, 13, 15);
@@ -124,6 +128,7 @@ public class MainActivity extends Activity {
 
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
         setContentView(root);
     }
 
@@ -140,15 +145,19 @@ public class MainActivity extends Activity {
         GradientDrawable d = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Color.rgb(255, 35, 42), Color.rgb(170, 0, 8)});
+
         d.setCornerRadius(dp(13));
         d.setStroke(dp(2), Color.rgb(100, 100, 100));
+
         b.setBackground(d);
         b.setOnClickListener(v -> action.run());
+
         return b;
     }
 
     private void addMenuRow(String left, Runnable leftAction,
                             String right, Runnable rightAction) {
+
         LinearLayout row = horizontal();
 
         Button a = makeButton(left, leftAction);
@@ -156,14 +165,17 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams p =
                 new LinearLayout.LayoutParams(0, dp(82), 1);
+
         p.setMargins(dp(3), dp(5), dp(5), dp(5));
 
         LinearLayout.LayoutParams q =
                 new LinearLayout.LayoutParams(0, dp(82), 1);
+
         q.setMargins(dp(5), dp(5), dp(3), dp(5));
 
         row.addView(a, p);
         row.addView(b, q);
+
         content.addView(row);
     }
 
@@ -177,6 +189,7 @@ public class MainActivity extends Activity {
         ImageView icon = new ImageView(this);
         icon.setImageResource(R.drawable.ic_launcher);
         icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+
         header.addView(icon, new LinearLayout.LayoutParams(dp(76), dp(76)));
 
         LinearLayout titles = vertical();
@@ -184,6 +197,7 @@ public class MainActivity extends Activity {
 
         TextView appName = makeText("Elmers FS19 → FS20 Converter", 17, WHITE);
         appName.setTypeface(Typeface.DEFAULT_BOLD);
+
         titles.addView(appName);
         titles.addView(makeText("Vova Graf", 14, GRAY));
 
@@ -192,11 +206,13 @@ public class MainActivity extends Activity {
         TextView info = makeText("ⓘ", 28, WHITE);
         info.setGravity(Gravity.CENTER);
         info.setOnClickListener(v -> showAbout());
+
         header.addView(info, new LinearLayout.LayoutParams(dp(42), dp(55)));
 
         TextView settings = makeText("⚙", 28, WHITE);
         settings.setGravity(Gravity.CENTER);
         settings.setOnClickListener(v -> showSettings());
+
         header.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(55)));
 
         content.addView(header);
@@ -212,6 +228,7 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams bp =
                 new LinearLayout.LayoutParams(-1, dp(220));
+
         bp.setMargins(0, dp(5), 0, dp(8));
         content.addView(banner, bp);
 
@@ -229,6 +246,7 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams sp =
                 new LinearLayout.LayoutParams(-1, dp(2));
+
         sp.setMargins(0, dp(10), 0, dp(8));
         content.addView(separator, sp);
 
@@ -287,6 +305,7 @@ public class MainActivity extends Activity {
 
         progressBar = new ProgressBar(this, null,
                 android.R.attr.progressBarStyleHorizontal);
+
         progressBar.setMax(100);
 
         content.addView(progressBar,
@@ -412,6 +431,7 @@ public class MainActivity extends Activity {
 
                     String name = entry.getName();
                     String lower = name.toLowerCase(Locale.ROOT);
+
                     total++;
 
                     if (name.startsWith("/") ||
@@ -789,6 +809,7 @@ public class MainActivity extends Activity {
         }
 
         int slash = source.lastIndexOf('/');
+
         String base = slash >= 0
                 ? source.substring(0, slash + 1) : "";
 
@@ -852,6 +873,7 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("application/zip");
+
         intent.putExtra(Intent.EXTRA_TITLE, "FS20_Analysis_Report.zip");
 
         startActivityForResult(intent, SAVE_ZIP);
