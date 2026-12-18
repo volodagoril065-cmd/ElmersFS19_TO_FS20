@@ -2,7 +2,7 @@
 package com.fs19fs20.converter;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
@@ -10,673 +10,590 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
 
     private static final int PICK_ZIP = 1001;
+    private static final int SAVE_REPORT = 1002;
 
-    private final int BLACK = Color.rgb(10, 10, 10);
-    private final int PANEL = Color.rgb(27, 27, 27);
+    private final int BLACK = Color.rgb(5, 5, 6);
+    private final int PANEL = Color.rgb(25, 25, 28);
     private final int RED = Color.rgb(220, 0, 25);
     private final int WHITE = Color.WHITE;
-    private final int GRAY = Color.rgb(185, 185, 185);
+    private final int GRAY = Color.LTGRAY;
 
     private LinearLayout root;
     private TextView statusText;
     private TextView filesText;
     private TextView missingText;
     private ProgressBar progressBar;
-    private Button reportButton;
 
-    private String lastReport = "Конвертацій ще не було.";
-    private String selectedName = "";
+    private Uri selectedUri;
+    private String selectedName = "mod.zip";
+    private String lastReport = "Звітів ще немає.";
+    private String reportFileName;
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
         getWindow().setStatusBarColor(BLACK);
         getWindow().setNavigationBarColor(BLACK);
-
-        buildInterface();
+        showHome();
     }
 
-    private void buildInterface() {
+    private int dp(int value) {
+        return (int) (value * getResources()
+                .getDisplayMetrics().density);
+    }
 
+    private GradientDrawable background(int color) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(14));
+        d.setStroke(dp(2), RED);
+        return d;
+    }
+
+    private void page(String title, String subtitle) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(BLACK);
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(12), dp(12), dp(12), dp(18));
+        root.setPadding(dp(14), dp(12), dp(14), dp(20));
         root.setBackgroundColor(BLACK);
-
         scroll.addView(root);
         setContentView(scroll);
 
-        addHeader();
-        addBanner();
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
 
-        addSectionTitle("ГОЛОВНЕ МЕНЮ");
+        Button back = darkButton("‹");
+        back.setTextSize(25);
+        back.setOnClickListener(v -> showHome());
+        top.addView(back, new LinearLayout.LayoutParams(dp(55), dp(45)));
 
-        addTileRow(
-                "⚙",
-                "КОНВЕРТАЦІЯ\nМОДІВ",
-                "Вибір ZIP та аналіз"
-        );
+        TextView brand = new TextView(this);
+        brand.setText("CASE IH");
+        brand.setTextColor(WHITE);
+        brand.setTextSize(22);
+        brand.setGravity(Gravity.CENTER);
+        brand.setTypeface(null, Typeface.BOLD_ITALIC);
+        top.addView(brand, new LinearLayout.LayoutParams(0, dp(45), 1));
 
-        addTileRow(
-                "▣",
-                "КАРТИ",
-                "Робота з картами"
-        );
+        Button home = darkButton("⌂");
+        home.setTextSize(22);
+        home.setOnClickListener(v -> showHome());
+        top.addView(home, new LinearLayout.LayoutParams(dp(55), dp(45)));
 
-        addTileRow(
-                "🚜",
-                "ТЕХНІКА",
-                "Трактори та обладнання"
-        );
+        root.addView(top);
 
-        addTileRow(
-                "▦",
-                "ТЕКСТУРИ",
-                "Перевірка текстур"
-        );
+        android.view.View line = new android.view.View(this);
+        line.setBackgroundColor(RED);
+        LinearLayout.LayoutParams lineParams =
+                new LinearLayout.LayoutParams(-1, dp(3));
+        lineParams.setMargins(0, dp(10), 0, dp(15));
+        root.addView(line, lineParams);
 
-        addTileRow(
-                "📁",
-                "МОЇ ФАЙЛИ",
-                "Звіти та результати"
-        );
+        TextView heading = text(title, 23, WHITE, true);
+        root.addView(heading);
 
-        addTileRow(
-                "🔧",
-                "НАЛАШТУВАННЯ",
-                "Інформація про програму"
-        );
-
-        addLastConversionPanel();
-        addFooter();
+        TextView sub = text(subtitle, 13, GRAY, false);
+        LinearLayout.LayoutParams subParams =
+                new LinearLayout.LayoutParams(-1, -2);
+        subParams.setMargins(0, dp(4), 0, dp(15));
+        root.addView(sub, subParams);
     }
 
-    private void addHeader() {
+    private TextView text(String value, int size, int color,
+                          boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextColor(color);
+        t.setTextSize(size);
+        t.setPadding(0, dp(4), 0, dp(4));
+        if (bold) t.setTypeface(null, Typeface.BOLD);
+        return t;
+    }
 
-        TextView title = new TextView(this);
-        title.setText("ELMERS FS19  →  FS20");
-        title.setTextColor(WHITE);
-        title.setTextSize(27);
-        title.setGravity(Gravity.CENTER);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(14), dp(14), dp(14));
+        c.setBackground(background(PANEL));
 
-        root.addView(title, new LinearLayout.LayoutParams(
-                -1, dp(55)));
+        LinearLayout.LayoutParams p =
+                new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(0, dp(5), 0, dp(8));
+        root.addView(c, p);
+        return c;
+    }
 
-        TextView version = new TextView(this);
-        version.setText("VERSION 6.0");
-        version.setTextColor(WHITE);
-        version.setTextSize(23);
-        version.setGravity(Gravity.CENTER);
-        version.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        version.setBackground(gradient(RED, RED, 4));
+    private Button darkButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(WHITE);
+        b.setTextSize(14);
+        b.setAllCaps(false);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setBackground(background(PANEL));
+        return b;
+    }
 
-        LinearLayout.LayoutParams versionParams =
-                new LinearLayout.LayoutParams(-1, dp(43));
+    private Button redButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(WHITE);
+        b.setTextSize(14);
+        b.setAllCaps(false);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setBackground(background(RED));
+        return b;
+    }
 
-        versionParams.setMargins(0, dp(3), 0, dp(10));
-        root.addView(version, versionParams);
+    private void addButton(Button b) {
+        LinearLayout.LayoutParams p =
+                new LinearLayout.LayoutParams(-1, dp(53));
+        p.setMargins(0, dp(5), 0, dp(5));
+        root.addView(b, p);
+    }
 
-        TextView author = new TextView(this);
-        author.setText("Автор: Vova Graf");
-        author.setTextColor(GRAY);
-        author.setTextSize(17);
+    private void section(String label) {
+        LinearLayout c = card();
+        c.addView(text(label, 16, RED, true));
+    }
+
+    private void showHome() {
+        page("ELMERS FS19 → FS20",
+                "VERSION 6.0     •     VOVA GRAF");
+
+        LinearLayout banner = card();
+        TextView tractor = text("🚜", 55, RED, true);
+        tractor.setGravity(Gravity.CENTER);
+        banner.addView(tractor);
+
+        TextView name = text("ELMERS FS19 → FS20",
+                22, WHITE, true);
+        name.setGravity(Gravity.CENTER);
+        banner.addView(name);
+
+        TextView author = text("CASE IH EDITION",
+                13, GRAY, true);
         author.setGravity(Gravity.CENTER);
-        author.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        banner.addView(author);
 
-        root.addView(author);
-    }
+        section("ГОЛОВНЕ МЕНЮ");
 
-    private void addBanner() {
-
-        LinearLayout banner = new LinearLayout(this);
-        banner.setOrientation(LinearLayout.VERTICAL);
-        banner.setGravity(Gravity.CENTER);
-        banner.setBackground(gradient(
-                Color.rgb(45, 45, 45),
-                Color.rgb(15, 15, 15),
-                16
-        ));
-
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(-1, dp(210));
-
-        params.setMargins(0, dp(14), 0, dp(12));
-
-        try {
-            ImageView image = new ImageView(this);
-            image.setImageResource(R.drawable.hero_tractor);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            image.setBackground(gradient(PANEL, PANEL, 16));
-            image.setClipToOutline(true);
-
-            banner.addView(image, new LinearLayout.LayoutParams(
-                    -1, -1));
-
-        } catch (Exception e) {
-            TextView fallback = new TextView(this);
-            fallback.setText("CASE IH");
-            fallback.setTextColor(RED);
-            fallback.setTextSize(42);
-            fallback.setGravity(Gravity.CENTER);
-            fallback.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            banner.addView(fallback);
-        }
-
-        root.addView(banner, params);
-    }
-
-    private void addSectionTitle(String value) {
-
-        TextView title = new TextView(this);
-        title.setText(value);
-        title.setTextColor(RED);
-        title.setTextSize(17);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(-1, -2);
-
-        params.setMargins(dp(3), dp(14), 0, dp(12));
-        root.addView(title, params);
-    }
-
-    private void addTileRow(
-            String icon,
-            String title,
-            String description) {
-
-        Button button = new Button(this);
-
-        button.setText(icon + "     " + title +
-                "\n\n" + description);
-
-        button.setTextColor(WHITE);
-        button.setTextSize(15);
-        button.setGravity(Gravity.CENTER);
-        button.setAllCaps(false);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setBackground(gradient(
-                Color.rgb(38, 38, 38),
-                Color.rgb(18, 18, 18),
-                15
-        ));
-
-        button.setPadding(dp(8), dp(8), dp(8), dp(8));
-
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(-1, dp(91));
-
-        params.setMargins(0, dp(5), 0, dp(5));
-
-        root.addView(button, params);
-
-        button.setOnClickListener(v -> {
-            if (title.contains("КОНВЕРТАЦІЯ")) {
-                chooseZip();
-            } else if (title.equals("КАРТИ")) {
-                showMaps();
-            } else if (title.equals("ТЕХНІКА")) {
-                showVehicles();
-            } else if (title.equals("ТЕКСТУРИ")) {
-                showTextures();
-            } else if (title.equals("МОЇ ФАЙЛИ")) {
-                showFiles();
-            } else if (title.equals("НАЛАШТУВАННЯ")) {
-                showSettings();
-            }
-        });
-    }
-
-    private void addLastConversionPanel() {
-
-        addSectionTitle("ОСТАННЯ КОНВЕРТАЦІЯ");
-
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(14), dp(16), dp(14), dp(14));
-        panel.setBackground(gradient(
-                Color.rgb(32, 32, 32),
-                Color.rgb(15, 15, 15),
-                16
-        ));
-
-        LinearLayout.LayoutParams panelParams =
-                new LinearLayout.LayoutParams(-1, -2);
-
-        panelParams.setMargins(0, dp(5), 0, dp(10));
-        root.addView(panel, panelParams);
-
-        TextView heading = new TextView(this);
-        heading.setText("ОСТАННЯ КОНВЕРТАЦІЯ");
-        heading.setTextColor(WHITE);
-        heading.setTextSize(20);
-        heading.setGravity(Gravity.CENTER);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-
-        panel.addView(heading);
-
-        statusText = new TextView(this);
-        statusText.setText("Очікування ZIP-мода...");
-        statusText.setTextColor(WHITE);
-        statusText.setTextSize(17);
-        statusText.setGravity(Gravity.CENTER);
-
-        LinearLayout.LayoutParams statusParams =
-                new LinearLayout.LayoutParams(-1, -2);
-
-        statusParams.setMargins(0, dp(12), 0, dp(10));
-        panel.addView(statusText, statusParams);
-
-        progressBar = new ProgressBar(
-                this,
-                null,
-                android.R.attr.progressBarStyleHorizontal
+        addGridRow(
+                tile("⚙", "КОНВЕРТАЦІЯ МОДІВ",
+                        "FS19 → FS20", this::showConversion),
+                tile("▣", "КАРТИ",
+                        "Перевірка карт", this::showMaps)
         );
 
+        addGridRow(
+                tile("🚜", "ТЕХНІКА",
+                        "Трактори й обладнання", this::showVehicles),
+                tile("▧", "ТЕКСТУРИ",
+                        "Ресурси та файли", this::showTextures)
+        );
+
+        addGridRow(
+                tile("▤", "МОЇ ФАЙЛИ",
+                        "Звіти та результати", this::showFiles),
+                tile("⚙", "НАЛАШТУВАННЯ",
+                        "Звіт та інформація", this::showSettings)
+        );
+
+        section("ОСТАННЯ ОПЕРАЦІЯ");
+
+        LinearLayout operation = card();
+
+        statusText = text("Очікування ZIP-файлу...",
+                14, WHITE, true);
+        statusText.setGravity(Gravity.CENTER);
+        operation.addView(statusText);
+
+        progressBar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
         progressBar.setProgress(0);
         progressBar.setProgressTintList(
                 ColorStateList.valueOf(RED));
 
-        panel.addView(progressBar,
-                new LinearLayout.LayoutParams(-1, dp(9)));
+        LinearLayout.LayoutParams pp =
+                new LinearLayout.LayoutParams(-1, dp(9));
+        pp.setMargins(0, dp(12), 0, dp(10));
+        operation.addView(progressBar, pp);
 
-        filesText = createPanelText("Оброблено файлів: 0");
-        missingText = createPanelText("Відсутніх посилань: 0");
+        filesText = text("Файлів: —", 13, GRAY, false);
+        missingText = text("Відсутніх файлів: —", 13, GRAY, false);
+        operation.addView(filesText);
+        operation.addView(missingText);
 
-        LinearLayout.LayoutParams textParams =
-                new LinearLayout.LayoutParams(-1, -2);
+        Button report = redButton("ВІДКРИТИ ОСТАННІЙ ЗВІТ");
+        report.setOnClickListener(v -> showReport());
+        operation.addView(report);
 
-        textParams.setMargins(0, dp(13), 0, dp(4));
-
-        panel.addView(filesText, textParams);
-        panel.addView(missingText);
-
-        reportButton = createButton("▤   ВІДКРИТИ ЗВІТ");
-        reportButton.setEnabled(true);
-
-        LinearLayout.LayoutParams buttonParams =
-                new LinearLayout.LayoutParams(-1, dp(58));
-
-        buttonParams.setMargins(0, dp(15), 0, 0);
-
-        panel.addView(reportButton, buttonParams);
-
-        reportButton.setOnClickListener(v -> showReport());
+        TextView footer = text(
+                "ELMERS FS19 → FS20  •  VOVA GRAF  •  6.0",
+                11, GRAY, false);
+        footer.setGravity(Gravity.CENTER);
+        root.addView(footer);
     }
 
-    private TextView createPanelText(String value) {
+    private Button tile(String icon, String title,
+                        String subtitle, Runnable action) {
+        Button b = darkButton(icon + "\n" + title
+                + "\n" + subtitle);
+        b.setTextSize(13);
+        b.setGravity(Gravity.CENTER);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
 
-        TextView text = new TextView(this);
-        text.setText(value);
-        text.setTextColor(WHITE);
-        text.setTextSize(15);
-        text.setGravity(Gravity.CENTER);
+    private void addGridRow(Button left, Button right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
 
-        return text;
+        LinearLayout.LayoutParams rp =
+                new LinearLayout.LayoutParams(-1, dp(112));
+        rp.setMargins(0, dp(4), 0, dp(4));
+        root.addView(row, rp);
+
+        LinearLayout.LayoutParams cell =
+                new LinearLayout.LayoutParams(0, -1, 1);
+        cell.setMargins(dp(3), 0, dp(3), 0);
+
+        row.addView(left, cell);
+        row.addView(right, cell);
+    }
+
+    private void showConversion() {
+        page("КОНВЕРТАЦІЯ МОДІВ",
+                "Вибір та аналіз ZIP-архіву");
+
+        LinearLayout c = card();
+        c.addView(text("ВИБІР ОРИГІНАЛЬНОГО МОДА",
+                17, RED, true));
+        c.addView(text("Оберіть ZIP-файл з пам'яті телефона.",
+                14, WHITE, false));
+
+        Button choose = redButton("ВИБРАТИ ZIP-ФАЙЛ");
+        choose.setOnClickListener(v -> chooseZip());
+        c.addView(choose);
+
+        c.addView(text("Вибраний файл: " + selectedName,
+                13, GRAY, false));
+
+        section("ЕТАПИ AUTO CHECK");
+        LinearLayout steps = card();
+        steps.addView(text("01  Перевірка ZIP", 14, WHITE, false));
+        steps.addView(text("02  Аналіз modDesc та XML", 14, WHITE, false));
+        steps.addView(text("03  Перевірка I3D і текстур", 14, WHITE, false));
+        steps.addView(text("04  Перевірка Lua та залежностей", 14, WHITE, false));
+        steps.addView(text("05  Формування звіту", 14, WHITE, false));
+
+        addButton(redButton("ЗАПУСТИТИ AUTO CHECK"),
+                () -> {
+                    if (selectedUri == null) chooseZip();
+                    else analyzeMod();
+                });
+
+        addButton(darkButton("ВІДКРИТИ ЗВІТ"),
+                this::showReport);
+
+        note("AUTO CHECK перевіряє файли статично. Він не підтверджує повну сумісність мода з FS20 V8.");
+    }
+
+    private void showMaps() {
+        page("КАРТИ", "Перевірка карт FS19");
+        LinearLayout c = card();
+        c.addView(text("АНАЛІЗ КАРТИ", 17, RED, true));
+        c.addView(text("• modDesc та структура архіву",
+                14, WHITE, false));
+        c.addView(text("• XML та I3D-файли",
+                14, WHITE, false));
+        c.addView(text("• Текстури та залежності",
+                14, WHITE, false));
+        c.addView(text("• Lua-скрипти",
+                14, WHITE, false));
+
+        addButton(redButton("ВИБРАТИ КАРТУ"),
+                this::chooseZip);
+        note("Спеціальна конвертація карт ще розробляється. Зараз доступний загальний AUTO CHECK.");
+    }
+
+    private void showVehicles() {
+        page("ТЕХНІКА", "Трактори, комбайни та обладнання");
+        LinearLayout c = card();
+        c.addView(text("АНАЛІЗ ТЕХНІКИ", 17, RED, true));
+        c.addView(text("• Vehicle XML",
+                14, WHITE, false));
+        c.addView(text("• I3D-моделі",
+                14, WHITE, false));
+        c.addView(text("• Конфігурації та спеціалізації",
+                14, WHITE, false));
+        c.addView(text("• Звуки та текстури",
+                14, WHITE, false));
+
+        addButton(redButton("ВИБРАТИ МОД ТЕХНІКИ"),
+                this::chooseZip);
+        note("Сумісність Lua API та моделей потребує окремої перевірки й тестування в грі.");
+    }
+
+    private void showTextures() {
+        page("ТЕКСТУРИ ТА ФАЙЛИ",
+                "Перевірка ресурсів мода");
+
+        LinearLayout c = card();
+        c.addView(text("ФОРМАТИ ТЕКСТУР",
+                17, RED, true));
+        c.addView(text("DDS • PNG • JPG • JPEG • TGA",
+                14, WHITE, false));
+        c.addView(text("ІНШІ РЕСУРСИ",
+                17, RED, true));
+        c.addView(text("XML • I3D • LUA • WAV • OGG",
+                14, WHITE, false));
+
+        addButton(redButton("ВИБРАТИ ZIP"),
+                this::chooseZip);
+        note("Підрахунок та перевірка посилань доступні в AUTO CHECK. Перетворення форматів текстур поки не реалізовано.");
+    }
+
+    private void showFiles() {
+        page("МОЇ ФАЙЛИ", "Звіти та результати аналізу");
+
+        LinearLayout c = card();
+        c.addView(text("ОСТАННІЙ ЗВІТ",
+                17, RED, true));
+        c.addView(text(lastReport, 13, WHITE, false));
+
+        Button save = redButton("ЗБЕРЕГТИ ЗВІТ У ЗАВАНТАЖЕННЯ");
+        save.setOnClickListener(v -> saveReport());
+        c.addView(save);
+
+        note("Оригінальний ZIP залишається незмінним. Готовий конвертований ZIP буде додано після реалізації перевірених правил конвертації.");
+    }
+
+    private void showSettings() {
+        page("НАЛАШТУВАННЯ",
+                "Інформація про ELMERS");
+
+        LinearLayout c = card();
+        c.addView(text("ELMERS FS19 → FS20",
+                19, RED, true));
+        c.addView(text("Версія програми: 6.0",
+                14, WHITE, false));
+        c.addView(text("Автор: Vova Graf",
+                14, WHITE, false));
+        c.addView(text("Ціль: Farming Simulator 20 V8",
+                14, WHITE, false));
+        c.addView(text("Версія гри: 0.0.0.63",
+                14, WHITE, false));
+
+        addButton(redButton("ВІДКРИТИ ОСТАННІЙ ЗВІТ"),
+                this::showReport);
+
+        note("Програма використовує статичний аналіз файлів. Сумісність у грі потрібно перевіряти окремо.");
+    }
+
+    private void note(String message) {
+        LinearLayout c = card();
+        c.addView(text("ⓘ  " + message, 13, GRAY, false));
+    }
+
+    private void addButton(Button b, Runnable action) {
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams p =
+                new LinearLayout.LayoutParams(-1, dp(53));
+        p.setMargins(0, dp(5), 0, dp(5));
+        root.addView(b, p);
     }
 
     private void chooseZip() {
-
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
 
-        try {
-            startActivityForResult(intent, PICK_ZIP);
-        } catch (Exception e) {
-            showInfo("ПОМИЛКА",
-                    "Не вдалося відкрити вибір файлу.");
-        }
+        startActivityForResult(intent, PICK_ZIP);
     }
 
     @Override
-    protected void onActivityResult(
-            int requestCode,
-            int resultCode,
-            Intent data) {
-
+    protected void onActivityResult(int requestCode,
+                                   int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
 
-        if (requestCode == PICK_ZIP &&
-                resultCode == RESULT_OK &&
-                data != null &&
-                data.getData() != null) {
+        if (resultCode != RESULT_OK || data == null
+                || data.getData() == null) return;
 
-            Uri uri = data.getData();
+        Uri uri = data.getData();
 
+        if (requestCode == PICK_ZIP) {
+            selectedUri = uri;
             selectedName = getFileName(uri);
 
-            statusText.setText("Вибрано: " + selectedName);
-            progressBar.setProgress(0);
+            try {
+                getContentResolver().takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) { }
 
-            analyzeMod(uri);
+            showConversion();
+            Toast.makeText(this,
+                    "Вибрано: " + selectedName,
+                    Toast.LENGTH_SHORT).show();
+
+        } else if (requestCode == SAVE_REPORT) {
+            writeReport(uri);
         }
     }
 
     private String getFileName(Uri uri) {
-
         String name = "mod.zip";
 
-        try (Cursor cursor = getContentResolver().query(
-                uri,
-                null,
-                null,
-                null,
-                null)) {
-
-            if (cursor != null &&
-                    cursor.moveToFirst()) {
-
-                int index = cursor.getColumnIndex(
+        try (Cursor c = getContentResolver().query(
+                uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int index = c.getColumnIndex(
                         OpenableColumns.DISPLAY_NAME);
-
-                if (index >= 0) {
-                    name = cursor.getString(index);
-                }
+                if (index >= 0) name = c.getString(index);
             }
-
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) { }
 
         return name;
     }
 
-    private void analyzeMod(Uri uri) {
+    private void analyzeMod() {
+        if (selectedUri == null) {
+            chooseZip();
+            return;
+        }
 
-        statusText.setText("АНАЛІЗ МОДА...");
+        showConversion();
+        statusText = text("ВИКОНУЄТЬСЯ AUTO CHECK...",
+                14, WHITE, true);
+
         progressBar.setIndeterminate(true);
 
         new Thread(() -> {
-
-            String report;
+            String result;
 
             try {
-                report = ModConverter.analyze(
-                        MainActivity.this,
-                        uri
-                );
+                result = ModConverter.analyze(
+                        MainActivity.this, selectedUri);
             } catch (Exception e) {
-                report = "ПОМИЛКА АНАЛІЗУ:\n" +
-                        e.getMessage();
+                result = "ПОМИЛКА АНАЛІЗУ: " + e.getMessage();
             }
 
-            final String result = report;
+            final String report = result;
 
             runOnUiThread(() -> {
-
-                lastReport = result;
-
+                lastReport = report;
                 progressBar.setIndeterminate(false);
                 progressBar.setProgress(100);
-
-                statusText.setText("АНАЛІЗ ЗАВЕРШЕНО");
-
-                filesText.setText(
-                        "Оброблено файлів: " +
-                                extractNumber(
-                                        result,
-                                        "Файлів в архіві: "
-                                )
-                );
-
-                missingText.setText(
-                        "Відсутніх посилань: " +
-                                extractNumber(
-                                        result,
-                                        "ВІДСУТНІ ЗАЛЕЖНОСТІ: "
-                                )
-                );
-
-                Toast.makeText(
-                        MainActivity.this,
-                        "Аналіз завершено!",
-                        Toast.LENGTH_LONG
-                ).show();
+                Toast.makeText(this,
+                        "AUTO CHECK завершено.",
+                        Toast.LENGTH_LONG).show();
+                showReport();
             });
-
         }).start();
     }
 
-    private int extractNumber(String text, String key) {
-
-        try {
-            int start = text.indexOf(key);
-
-            if (start < 0) {
-                return 0;
-            }
-
-            start += key.length();
-
-            int end = text.indexOf("\n", start);
-
-            if (end < 0) {
-                end = text.length();
-            }
-
-            return Integer.parseInt(
-                    text.substring(start, end).trim()
-            );
-
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
     private void showReport() {
+        page("ЗВІТ AUTO CHECK",
+                "Результат останнього аналізу");
 
-        ScrollView scroll = new ScrollView(this);
+        LinearLayout c = card();
+        TextView report = text(lastReport, 13, WHITE, false);
+        c.addView(report);
 
-        TextView text = new TextView(this);
-        text.setText(lastReport);
-        text.setTextColor(WHITE);
-        text.setTextSize(14);
-        text.setPadding(dp(15), dp(12), dp(15), dp(12));
-
-        scroll.addView(text);
-
-        new AlertDialog.Builder(this)
-                .setTitle("ЗВІТ ПРО АНАЛІЗ")
-                .setView(scroll)
-                .setPositiveButton("ЗАКРИТИ", null)
-                .setNeutralButton("ЗБЕРЕГТИ", (dialog, which) ->
-                        saveReport())
-                .show();
+        addButton(redButton("ЗБЕРЕГТИ ЗВІТ У ЗАВАНТАЖЕННЯ"),
+                this::saveReport);
     }
 
     private void saveReport() {
+        reportFileName = "ELMERS_Report_" +
+                new SimpleDateFormat("yyyyMMdd_HHmmss",
+                        Locale.US).format(new Date()) + ".txt";
 
-        try {
-            File directory = new File(
-                    getExternalFilesDir(null),
-                    "ElmersReports"
-            );
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME,
+                        reportFileName);
+                values.put(MediaStore.Downloads.MIME_TYPE,
+                        "text/plain");
+                values.put(MediaStore.Downloads.RELATIVE_PATH,
+                        "Download");
 
-            if (!directory.exists() &&
-                    !directory.mkdirs()) {
-                throw new Exception(
-                        "Не вдалося створити папку звітів."
-                );
+                Uri uri = getContentResolver().insert(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        values);
+
+                if (uri == null) throw new Exception(
+                        "Не вдалося створити файл.");
+
+                try (OutputStream out =
+                             getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new Exception(
+                            "Не вдалося відкрити файл.");
+                    out.write(lastReport.getBytes("UTF-8"));
+                }
+
+                Toast.makeText(this,
+                        "Звіт збережено в Завантаження.",
+                        Toast.LENGTH_LONG).show();
+
+            } catch (Exception e) {
+                Toast.makeText(this,
+                        "Помилка збереження: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show();
             }
 
-            File file = new File(
-                    directory,
-                    "report_" + System.currentTimeMillis() +
-                            ".txt"
-            );
-
-            try (FileOutputStream output =
-                         new FileOutputStream(file)) {
-
-                output.write(
-                        lastReport.getBytes(StandardCharsets.UTF_8)
-                );
-            }
-
-            showInfo(
-                    "ЗВІТ ЗБЕРЕЖЕНО",
-                    "Файл:\n" + file.getAbsolutePath()
-            );
-
-        } catch (Exception e) {
-            showInfo("ПОМИЛКА ЗБЕРЕЖЕННЯ",
-                    e.getMessage());
+        } else {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_TITLE, reportFileName);
+            startActivityForResult(intent, SAVE_REPORT);
         }
     }
 
-    private void showMaps() {
-
-        showInfo(
-                "КАРТИ",
-                "Розділ підготовлений для окремої системи " +
-                        "аналізу та конвертації карт.\n\n" +
-                        "Підтримку карт розроблятимемо окремим етапом."
-        );
+    private void writeReport(Uri uri) {
+        try (OutputStream out =
+                     getContentResolver().openOutputStream(uri)) {
+            if (out == null) throw new Exception(
+                    "Не вдалося відкрити файл.");
+            out.write(lastReport.getBytes("UTF-8"));
+            Toast.makeText(this, "Звіт збережено.",
+                    Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this,
+                    "Помилка: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
-    private void showVehicles() {
-
-        showInfo(
-                "ТЕХНІКА",
-                "Розділ техніки.\n\n" +
-                        "Трактори, комбайни, причепи, " +
-                        "навантажувачі та обладнання.\n\n" +
-                        "Перевірка файлів виконується через аналіз ZIP."
-        );
-    }
-
-    private void showTextures() {
-
-        showInfo(
-                "ТЕКСТУРИ",
-                "Розділ перевірки текстур.\n\n" +
-                        "DDS, PNG, JPG, TGA.\n\n" +
-                        "Автоматичну зміну форматів додамо після " +
-                        "перевірки сумісності з FS20 V8."
-        );
-    }
-
-    private void showFiles() {
-
-        showInfo(
-                "МОЇ ФАЙЛИ",
-                "Тут можна переглянути останній звіт " +
-                        "через кнопку «Відкрити звіт».\n\n" +
-                        "Збережені звіти знаходяться в папці " +
-                        "ElmersReports у файлах програми."
-        );
-    }
-
-    private void showSettings() {
-
-        showInfo(
-                "ELMERS CONVERTER 6.0",
-                "ELMERS FS19 → FS20\n\n" +
-                        "Автор: Vova Graf\n" +
-                        "Версія: 6.0\n" +
-                        "Ціль: Farming Simulator 20 V8\n\n" +
-                        "Версія гри: 0.0.0.63\n\n" +
-                        "Програма перебуває в розробці."
-        );
-    }
-
-    private void showInfo(String title, String message) {
-
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton("ЗРОЗУМІЛО", null)
-                .show();
-    }
-
-    private Button createButton(String value) {
-
-        Button button = new Button(this);
-
-        button.setText(value);
-        button.setTextColor(WHITE);
-        button.setTextSize(17);
-        button.setAllCaps(false);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setBackground(gradient(RED,
-                Color.rgb(150, 0, 15), 12));
-
-        return button;
-    }
-
-    private GradientDrawable gradient(
-            int first,
-            int second,
-            int radius) {
-
-        GradientDrawable drawable =
-                new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{first, second}
-                );
-
-        drawable.setCornerRadius(dp(radius));
-        drawable.setStroke(dp(2), RED);
-
-        return drawable;
-    }
-
-    private void addFooter() {
-
-        TextView footer = new TextView(this);
-
-        footer.setText(
-                "ELMERS FS19  →  FS20\n" +
-                        "Vova Graf  •  Version 6.0"
-        );
-
-        footer.setTextColor(GRAY);
-        footer.setTextSize(13);
-        footer.setGravity(Gravity.CENTER);
-        footer.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(-1, dp(65));
-
-        params.setMargins(0, dp(12), 0, 0);
-
-        root.addView(footer, params);
-    }
-
-    private int dp(int value) {
-
-        return (int) (
-                value *
-                        getResources()
-                                .getDisplayMetrics()
-                                .density
-        );
+    @Override
+    public void onBackPressed() {
+        showHome();
     }
 }
