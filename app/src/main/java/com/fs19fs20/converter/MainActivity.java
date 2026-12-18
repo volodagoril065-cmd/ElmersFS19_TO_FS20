@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
 
     private static final int PICK_ZIP = 1001;
     private static final int SAVE_REPORT = 1002;
+    private static final int SAVE_ZIP = 1003;
 
     private final int BLACK = Color.rgb(5, 5, 6);
     private final int PANEL = Color.rgb(25, 25, 28);
@@ -390,7 +391,7 @@ public class MainActivity extends Activity {
         save.setOnClickListener(v -> saveReport());
         c.addView(save);
 
-        note("Оригінальний ZIP залишається незмінним. Готовий конвертований ZIP буде додано після реалізації перевірених правил конвертації.");
+        note("Оригінальний ZIP залишається незмінним. Збережений ZIP є копією, а не повністю конвертованим модом.");
     }
 
     private void showSettings() {
@@ -438,6 +439,25 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, PICK_ZIP);
     }
 
+    private void chooseZipDestination() {
+        String base = selectedName;
+        int dot = base.lastIndexOf('.');
+
+        if (dot > 0) {
+            base = base.substring(0, dot);
+        }
+
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.putExtra(
+                Intent.EXTRA_TITLE,
+                base + "_FS20_candidate_copy.zip"
+        );
+
+        startActivityForResult(intent, SAVE_ZIP);
+    }
+
     @Override
     protected void onActivityResult(int requestCode,
                                    int resultCode, Intent data) {
@@ -464,6 +484,9 @@ public class MainActivity extends Activity {
 
         } else if (requestCode == SAVE_REPORT) {
             writeReport(uri);
+
+        } else if (requestCode == SAVE_ZIP) {
+            saveZip(uri);
         }
     }
 
@@ -530,7 +553,58 @@ public class MainActivity extends Activity {
                         Toast.LENGTH_LONG).show();
 
                 showReport();
+
+                if (report.startsWith("ПОМИЛКА")) {
+                    Toast.makeText(this,
+                            "ZIP-копію не створено через помилку аналізу.",
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    chooseZipDestination();
+                }
             });
+        }).start();
+    }
+
+    private void saveZip(Uri destinationUri) {
+        final Uri sourceUri = selectedUri;
+
+        if (sourceUri == null) {
+            Toast.makeText(this,
+                    "Спочатку виберіть ZIP-файл.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        new Thread(() -> {
+            try {
+                OutputStream out =
+                        getContentResolver().openOutputStream(
+                                destinationUri);
+
+                if (out == null) {
+                    throw new Exception(
+                            "Не вдалося створити ZIP-файл.");
+                }
+
+                ModConverter.createZip(
+                        MainActivity.this,
+                        sourceUri,
+                        out
+                );
+
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "ZIP-копію збережено. Мод ще не конвертовано.",
+                        Toast.LENGTH_LONG
+                ).show());
+
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "Помилка ZIP: " + e.getMessage(),
+                        Toast.LENGTH_LONG
+                ).show());
+            }
         }).start();
     }
 
