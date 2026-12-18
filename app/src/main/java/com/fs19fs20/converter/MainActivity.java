@@ -335,8 +335,16 @@ public class MainActivity extends Activity {
             selectedName = uri.getLastPathSegment();
             if (selectedName == null) selectedName = "ZIP-файл";
 
+            detectedFiles.clear();
+            foundFiles = 0;
+            analysisReport = "Аналіз ще не виконаний.";
+
             if (fileText != null) {
                 fileText.setText("Вибрано: " + selectedName);
+            }
+
+            if (resultText != null) {
+                resultText.setText(analysisReport);
             }
 
             Toast.makeText(this, "Файл вибрано",
@@ -356,9 +364,9 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (statusText == null) return;
+        if (statusText == null || progressBar == null) return;
 
-        statusText.setText("Аналіз файлу...");
+        statusText.setText("Перевірка ZIP-файлу...");
         progressBar.setProgress(0);
 
         new Thread(() -> {
@@ -367,40 +375,42 @@ public class MainActivity extends Activity {
             int i3d = 0;
             int lua = 0;
             int textures = 0;
+
             boolean map = false;
             boolean vehicle = false;
+            boolean modDesc = false;
 
             ArrayList<String> names = new ArrayList<>();
 
             try {
-                InputStream first =
+                InputStream input =
                         getContentResolver().openInputStream(selectedZip);
-                ZipInputStream countZip = new ZipInputStream(
-                        new BufferedInputStream(first));
 
-                ZipEntry e;
-                while ((e = countZip.getNextEntry()) != null) {
-                    if (!e.isDirectory()) total++;
-                    countZip.closeEntry();
+                if (input == null) {
+                    throw new Exception("Не вдалося відкрити файл");
                 }
-                countZip.close();
 
-                InputStream second =
-                        getContentResolver().openInputStream(selectedZip);
                 ZipInputStream zip = new ZipInputStream(
-                        new BufferedInputStream(second));
+                        new BufferedInputStream(input));
 
-                int done = 0;
+                ZipEntry entry;
+                byte[] buffer = new byte[8192];
 
-                while ((e = zip.getNextEntry()) != null) {
-                    if (e.isDirectory()) {
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (entry.isDirectory()) {
                         zip.closeEntry();
                         continue;
                     }
 
-                    String name = e.getName();
+                    String name = entry.getName();
                     String lower = name.toLowerCase(Locale.ROOT);
-                    done++;
+
+                    total++;
+
+                    if (lower.endsWith("/moddesc.xml") ||
+                            lower.equals("moddesc.xml")) {
+                        modDesc = true;
+                    }
 
                     if (lower.endsWith(".xml")) xml++;
                     if (lower.endsWith(".i3d")) i3d++;
@@ -409,7 +419,8 @@ public class MainActivity extends Activity {
                     if (lower.endsWith(".dds") ||
                             lower.endsWith(".png") ||
                             lower.endsWith(".jpg") ||
-                            lower.endsWith(".jpeg")) {
+                            lower.endsWith(".jpeg") ||
+                            lower.endsWith(".tga")) {
                         textures++;
                     }
 
@@ -425,60 +436,99 @@ public class MainActivity extends Activity {
                         vehicle = true;
                     }
 
-                    if (names.size() < 300) names.add(name);
+                    if (names.size() < 300) {
+                        names.add(name);
+                    }
 
-                    int percent = total == 0 ? 100 :
-                            (int) (done * 100.0 / total);
-
-                    final int value = percent;
-
-                    runOnUiThread(() -> {
-                        if (progressBar != null)
-                            progressBar.setProgress(value);
-                        if (progressText != null)
-                            progressText.setText(
-                                    "Готовність: " + value + "%");
-                    });
+                    // Читаємо вміст запису, щоб перевірити архів.
+                    while (zip.read(buffer) != -1) {
+                        // Перевірка читання та цілісності запису.
+                    }
 
                     zip.closeEntry();
+
+                    final int current = total;
+                    runOnUiThread(() -> {
+                        if (progressText != null) {
+                            progressText.setText(
+                                    "Перевірено файлів: " + current);
+                        }
+                    });
                 }
+
                 zip.close();
 
-                final String report =
-                        "АНАЛІЗ ZIP-ФАЙЛУ\n\n" +
-                        "Файл: " + selectedName + "\n" +
-                        "Кількість файлів: " + total + "\n" +
-                        "XML: " + xml + "\n" +
-                        "I3D: " + i3d + "\n" +
-                        "LUA: " + lua + "\n" +
-                        "Текстури: " + textures + "\n\n" +
-                        "Ймовірна карта: " +
-                        (map ? "Так" : "Не виявлено") + "\n" +
-                        "Ймовірна техніка: " +
-                        (vehicle ? "Так" : "Не виявлено") + "\n\n" +
-                        "УВАГА: це попередній аналіз ZIP. " +
-                        "Сумісність із FS20 не підтверджена.";
+                final StringBuilder report = new StringBuilder();
+
+                report.append("РЕЗУЛЬТАТИ АНАЛІЗУ ZIP\n\n");
+                report.append("Файл: ").append(selectedName).append("\n");
+                report.append("Усього файлів: ").append(total).append("\n\n");
+
+                report.append("XML: ").append(xml).append("\n");
+                report.append("I3D: ").append(i3d).append("\n");
+                report.append("LUA: ").append(lua).append("\n");
+                report.append("Текстури: ").append(textures).append("\n\n");
+
+                report.append("modDesc.xml: ")
+                        .append(modDesc ? "Знайдено" : "Не знайдено")
+                        .append("\n");
+
+                report.append("Ознаки карти: ")
+                        .append(map ? "Виявлено" : "Не виявлено")
+                        .append("\n");
+
+                report.append("Ознаки техніки: ")
+                        .append(vehicle ? "Виявлено" : "Не виявлено")
+                        .append("\n\n");
+
+                if (total == 0) {
+                    report.append("Архів не містить файлів.");
+                } else if (!modDesc) {
+                    report.append("Перевір структуру: modDesc.xml не знайдено.");
+                } else {
+                    report.append("Перевірку структури ZIP завершено.");
+                }
+
+                final String finalReport = report.toString();
 
                 detectedFiles.clear();
                 detectedFiles.addAll(names);
                 foundFiles = total;
-                analysisReport = report;
+                analysisReport = finalReport;
 
                 runOnUiThread(() -> {
-                    if (resultText != null)
-                        resultText.setText(report);
-                    if (statusText != null)
-                        statusText.setText("Аналіз завершено.");
-                    if (progressBar != null)
+                    if (resultText != null) {
+                        resultText.setText(finalReport);
+                    }
+
+                    if (statusText != null) {
+                        statusText.setText("Перевірку завершено.");
+                    }
+
+                    if (progressBar != null) {
                         progressBar.setProgress(100);
-                    if (progressText != null)
+                    }
+
+                    if (progressText != null) {
                         progressText.setText("Готовність: 100%");
+                    }
                 });
 
             } catch (Exception ex) {
                 runOnUiThread(() -> {
-                    if (statusText != null)
-                        statusText.setText("Помилка читання ZIP-файлу.");
+                    if (statusText != null) {
+                        statusText.setText(
+                                "Помилка: ZIP пошкоджений або не читається.");
+                    }
+
+                    if (resultText != null) {
+                        resultText.setText(
+                                "Не вдалося завершити перевірку архіву.");
+                    }
+
+                    if (progressText != null) {
+                        progressText.setText("Перевірку перервано.");
+                    }
                 });
             }
         }).start();
@@ -500,18 +550,29 @@ public class MainActivity extends Activity {
     }
 
     private void exportZip(Uri destination) {
-        if (statusText != null)
+        if (statusText != null) {
             statusText.setText("Створення ZIP...");
+        }
 
         new Thread(() -> {
             try {
                 InputStream input =
                         getContentResolver().openInputStream(selectedZip);
+
+                if (input == null) {
+                    throw new Exception("Не вдалося відкрити ZIP");
+                }
+
                 ZipInputStream zip = new ZipInputStream(
                         new BufferedInputStream(input));
 
                 OutputStream output =
                         getContentResolver().openOutputStream(destination);
+
+                if (output == null) {
+                    throw new Exception("Не вдалося створити файл");
+                }
+
                 ZipOutputStream out = new ZipOutputStream(
                         new BufferedOutputStream(output));
 
@@ -537,6 +598,7 @@ public class MainActivity extends Activity {
 
                 out.putNextEntry(new ZipEntry(
                         "FS20_MIGRATION_REPORT.txt"));
+
                 out.write(analysisReport.getBytes("UTF-8"));
                 out.closeEntry();
 
@@ -545,16 +607,20 @@ public class MainActivity extends Activity {
                 zip.close();
 
                 runOnUiThread(() -> {
-                    if (statusText != null)
+                    if (statusText != null) {
                         statusText.setText("ZIP зі звітом збережено.");
+                    }
+
                     Toast.makeText(this, "Експорт завершено",
                             Toast.LENGTH_LONG).show();
                 });
 
             } catch (Exception ex) {
                 runOnUiThread(() -> {
-                    if (statusText != null)
+                    if (statusText != null) {
                         statusText.setText("Помилка експорту ZIP.");
+                    }
+
                     Toast.makeText(this, "Не вдалося зберегти файл",
                             Toast.LENGTH_LONG).show();
                 });
@@ -704,7 +770,7 @@ public class MainActivity extends Activity {
                 18, WHITE));
 
         content.addView(makeText(
-                "Версія: 4.8", 14, GRAY));
+                "Версія: 4.9", 14, GRAY));
 
         content.addView(makeText(
                 "Автор: Vova Graf", 14, GRAY));
