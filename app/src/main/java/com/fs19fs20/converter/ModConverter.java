@@ -26,6 +26,7 @@ public final class ModConverter {
     }
 
     public static String analyze(Context context, Uri uri) {
+
         if (context == null || uri == null) {
             return "ПОМИЛКА: файл мода не вибрано.";
         }
@@ -41,7 +42,7 @@ public final class ModConverter {
         int totalFiles = 0;
         int xmlCount = 0;
         int i3dCount = 0;
-        int ddsCount = 0;
+        int textureCount = 0;
         int luaCount = 0;
         int audioCount = 0;
         int otherCount = 0;
@@ -62,6 +63,7 @@ public final class ModConverter {
             }
 
             try (ZipInputStream zip = new ZipInputStream(input)) {
+
                 ZipEntry entry;
 
                 while ((entry = zip.getNextEntry()) != null) {
@@ -90,6 +92,7 @@ public final class ModConverter {
                     }
 
                     if (lower.endsWith(".xml")) {
+
                         xmlCount++;
 
                         byte[] content =
@@ -119,6 +122,7 @@ public final class ModConverter {
                         }
 
                     } else if (lower.endsWith(".i3d")) {
+
                         i3dCount++;
 
                         byte[] content =
@@ -132,18 +136,18 @@ public final class ModConverter {
                         }
 
                     } else {
-                        if (lower.endsWith(".dds")
-                                || lower.endsWith(".png")
-                                || lower.endsWith(".jpg")
-                                || lower.endsWith(".jpeg")
-                                || lower.endsWith(".tga")) {
-                            ddsCount++;
+
+                        if (isTexture(lower)) {
+                            textureCount++;
+
                         } else if (lower.endsWith(".lua")) {
                             luaCount++;
+
                         } else if (lower.endsWith(".wav")
                                 || lower.endsWith(".ogg")
                                 || lower.endsWith(".mp3")) {
                             audioCount++;
+
                         } else {
                             otherCount++;
                         }
@@ -154,8 +158,7 @@ public final class ModConverter {
             }
 
         } catch (Exception e) {
-            return "ПОМИЛКА ЧИТАННЯ ZIP:\n"
-                    + safeMessage(e);
+            return "ПОМИЛКА ЧИТАННЯ ZIP:\n" + safeMessage(e);
         }
 
         if (!zipOpened) {
@@ -163,6 +166,7 @@ public final class ModConverter {
         }
 
         for (int i = 0; i < inspectPaths.size(); i++) {
+
             checkXmlReferences(
                     inspectPaths.get(i),
                     inspectContents.get(i),
@@ -176,7 +180,7 @@ public final class ModConverter {
 
         report.append("ELMERS FS19 → FS20\n");
         report.append("CONVERTER 6.0\n");
-        report.append("AUTO CHECK 1.0\n\n");
+        report.append("AUTO CHECK 1.1\n\n");
 
         report.append("ЗАГАЛЬНА ПЕРЕВІРКА МОДА\n\n");
 
@@ -190,7 +194,7 @@ public final class ModConverter {
                 .append(i3dCount).append("\n");
 
         report.append("Текстур: ")
-                .append(ddsCount).append("\n");
+                .append(textureCount).append("\n");
 
         report.append("Lua-скриптів: ")
                 .append(luaCount).append("\n");
@@ -234,10 +238,8 @@ public final class ModConverter {
         report.append("Помилок читання: ")
                 .append(xmlErrors.size()).append("\n");
 
-        if (!xmlErrors.isEmpty()) {
-            for (String item : xmlErrors) {
-                report.append("- ").append(item).append("\n");
-            }
+        for (String item : xmlErrors) {
+            report.append("- ").append(item).append("\n");
         }
 
         report.append("\nПЕРЕВІРКА ЗАЛЕЖНОСТЕЙ\n");
@@ -246,7 +248,9 @@ public final class ModConverter {
                 .append(missing.size()).append("\n");
 
         if (missing.isEmpty()) {
-            report.append("Не знайдено очевидних відсутніх файлів.\n");
+            report.append(
+                    "Не знайдено очевидних відсутніх файлів.\n"
+            );
         } else {
             for (String item : missing) {
                 report.append("- ").append(item).append("\n");
@@ -271,12 +275,16 @@ public final class ModConverter {
 
         if (!modDescFound) {
             report.append("ПОМИЛКА: modDesc.xml не знайдено.\n");
+
         } else if (!xmlErrors.isEmpty()) {
             report.append("ПОТРІБНЕ ВИПРАВЛЕННЯ XML/I3D.\n");
+
         } else if (!missing.isEmpty()) {
             report.append("ПОТРІБНА ПЕРЕВІРКА ЗАЛЕЖНОСТЕЙ.\n");
+
         } else if (!duplicates.isEmpty()) {
             report.append("ПОТРІБНА ПЕРЕВІРКА ZIP.\n");
+
         } else {
             report.append("СТРУКТУРНУ ПЕРЕВІРКУ ПРОЙДЕНО.\n");
         }
@@ -312,6 +320,7 @@ public final class ModConverter {
         boolean tooLarge = false;
 
         while ((count = input.read(buffer)) != -1) {
+
             total += count;
 
             if (total > maxSize) {
@@ -331,6 +340,7 @@ public final class ModConverter {
     }
 
     private static String[] readModDesc(byte[] content) {
+
         String version = "не знайдено";
         String author = "не вказано";
         String error = null;
@@ -407,6 +417,7 @@ public final class ModConverter {
                         String value = parser.getAttributeValue(i);
 
                         if (isFileReference(value)) {
+
                             checkReference(
                                     xmlPath,
                                     value,
@@ -426,6 +437,7 @@ public final class ModConverter {
     }
 
     private static boolean isFileReference(String value) {
+
         if (value == null || value.trim().isEmpty()) {
             return false;
         }
@@ -433,24 +445,27 @@ public final class ModConverter {
         String path = value.trim().toLowerCase(Locale.ROOT);
 
         if (path.startsWith("$")
-                || path.startsWith("data/")
-                || path.startsWith("vehicles/")
-                || path.startsWith("shared/")) {
+                || isExternalGamePath(path)) {
             return false;
         }
 
         return path.endsWith(".i3d")
                 || path.endsWith(".xml")
-                || path.endsWith(".dds")
-                || path.endsWith(".png")
-                || path.endsWith(".jpg")
-                || path.endsWith(".jpeg")
-                || path.endsWith(".tga")
+                || isTexture(path)
                 || path.endsWith(".lua")
                 || path.endsWith(".wav")
                 || path.endsWith(".ogg")
                 || path.endsWith(".mp3")
                 || path.endsWith(".shapes");
+    }
+
+    private static boolean isTexture(String path) {
+
+        return path.endsWith(".dds")
+                || path.endsWith(".png")
+                || path.endsWith(".jpg")
+                || path.endsWith(".jpeg")
+                || path.endsWith(".tga");
     }
 
     private static void checkReference(
@@ -461,60 +476,101 @@ public final class ModConverter {
 
         String ref = normalize(reference);
 
-        if (ref.isEmpty()
-                || ref.startsWith("$")
-                || ref.startsWith("../")) {
+        if (ref.isEmpty() || ref.startsWith("$")) {
             return;
         }
 
-        String directory = "";
+        String lowerRef = ref.toLowerCase(Locale.ROOT);
+
+        if (isExternalGamePath(lowerRef)) {
+            return;
+        }
 
         int slash = xmlPath.lastIndexOf('/');
 
+        String directory = "";
+
         if (slash >= 0) {
-            directory = xmlPath.substring(0, slash + 1);
+            directory = xmlPath.substring(0, slash);
         }
 
-        String relative = normalize(directory + ref);
+        String relative = resolvePath(directory, ref);
+        String rootPath = resolvePath("", ref);
 
-        if (relative.isEmpty()
-                || relative.startsWith("../")) {
+        if (relative == null && rootPath == null) {
             return;
         }
 
-        String lowerRelative =
-                relative.toLowerCase(Locale.ROOT);
-
-        String lowerRef =
-                ref.toLowerCase(Locale.ROOT);
-
-        if (isExternalGamePath(lowerRelative)) {
+        if (relative != null
+                && files.contains(relative.toLowerCase(Locale.ROOT))) {
             return;
         }
 
-        if (!files.contains(lowerRelative)
-                && !files.contains(lowerRef)) {
-
-            missing.add(relative);
+        if (rootPath != null
+                && files.contains(rootPath.toLowerCase(Locale.ROOT))) {
+            return;
         }
+
+        if (relative != null
+                && isExternalGamePath(relative.toLowerCase(Locale.ROOT))) {
+            return;
+        }
+
+        String reportPath = relative != null ? relative : rootPath;
+
+        if (reportPath != null) {
+            missing.add(reportPath);
+        }
+    }
+
+    private static String resolvePath(
+            String directory,
+            String reference) {
+
+        String combined;
+
+        if (reference.startsWith("/")) {
+            combined = reference.substring(1);
+        } else if (directory == null || directory.isEmpty()) {
+            combined = reference;
+        } else {
+            combined = directory + "/" + reference;
+        }
+
+        String normalized = normalize(combined);
+
+        if (normalized.isEmpty()
+                || normalized.equals("..")
+                || normalized.startsWith("../")) {
+            return null;
+        }
+
+        return normalized;
     }
 
     private static boolean isExternalGamePath(String path) {
-        return path.startsWith("data/")
-                || path.startsWith("shared/")
-                || path.startsWith("vehicles/");
+
+        String value = path;
+
+        while (value.startsWith("../")) {
+            value = value.substring(3);
+        }
+
+        return value.startsWith("data/")
+                || value.equals("data")
+                || value.startsWith("shared/")
+                || value.equals("shared")
+                || value.startsWith("vehicles/")
+                || value.equals("vehicles");
     }
 
     private static String normalize(String path) {
+
         if (path == null) {
             return "";
         }
 
         String value = path.replace('\\', '/').trim();
-
-        while (value.startsWith("./")) {
-            value = value.substring(2);
-        }
 
         while (value.contains("//")) {
             value = value.replace("//", "/");
@@ -524,11 +580,13 @@ public final class ModConverter {
         ArrayList<String> result = new ArrayList<>();
 
         for (String part : parts) {
+
             if (part.isEmpty() || ".".equals(part)) {
                 continue;
             }
 
             if ("..".equals(part)) {
+
                 if (!result.isEmpty()
                         && !"..".equals(
                         result.get(result.size() - 1))) {
@@ -538,6 +596,7 @@ public final class ModConverter {
                 } else {
                     result.add("..");
                 }
+
             } else {
                 result.add(part);
             }
@@ -546,6 +605,7 @@ public final class ModConverter {
         StringBuilder normalized = new StringBuilder();
 
         for (String part : result) {
+
             if (normalized.length() > 0) {
                 normalized.append('/');
             }
@@ -557,6 +617,7 @@ public final class ModConverter {
     }
 
     private static String safeMessage(Exception e) {
+
         String message = e.getMessage();
 
         if (message == null || message.trim().isEmpty()) {
