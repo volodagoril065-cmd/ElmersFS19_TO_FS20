@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
         addSectionTitle("ОСТАННЯ КОНВЕРТАЦІЯ");
 
         LinearLayout panel = createPanel();
-        root.addView(panel);
+        
 
         statusText = addText(panel,
                 "Очікування ZIP-мода",
