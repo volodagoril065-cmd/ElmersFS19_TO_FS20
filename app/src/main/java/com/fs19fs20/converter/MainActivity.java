@@ -488,18 +488,26 @@ public class MainActivity extends Activity {
             return;
         }
 
-        showConversion();
-        statusText = text("ВИКОНУЄТЬСЯ AUTO CHECK...",
-                14, WHITE, true);
+        final Uri uriToAnalyze = selectedUri;
 
-        progressBar.setIndeterminate(true);
+        Toast.makeText(this,
+                "AUTO CHECK розпочато...",
+                Toast.LENGTH_SHORT).show();
+
+        if (progressBar != null) {
+            progressBar.setProgress(0);
+            progressBar.setIndeterminate(true);
+        }
+        if (statusText != null) {
+            statusText.setText("ВИКОНУЄТЬСЯ AUTO CHECK...");
+        }
 
         new Thread(() -> {
             String result;
 
             try {
                 result = ModConverter.analyze(
-                        MainActivity.this, selectedUri);
+                        MainActivity.this, uriToAnalyze);
             } catch (Exception e) {
                 result = "ПОМИЛКА АНАЛІЗУ: " + e.getMessage();
             }
@@ -508,11 +516,19 @@ public class MainActivity extends Activity {
 
             runOnUiThread(() -> {
                 lastReport = report;
-                progressBar.setIndeterminate(false);
-                progressBar.setProgress(100);
+
+                if (progressBar != null) {
+                    progressBar.setIndeterminate(false);
+                    progressBar.setProgress(100);
+                }
+                if (statusText != null) {
+                    statusText.setText("AUTO CHECK ЗАВЕРШЕНО");
+                }
+
                 Toast.makeText(this,
                         "AUTO CHECK завершено.",
                         Toast.LENGTH_LONG).show();
+
                 showReport();
             });
         }).start();
