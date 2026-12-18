@@ -1,1 +1,364 @@
 
+
+package com.fs19fs20.converter;
+
+import android.content.Context;
+import android.net.Uri;
+import android.util.Xml;
+
+import org.xmlpull.v1.XmlPullParser;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+public final class ModConverter {
+
+    private static final int MAX_FILE_SIZE = 8 * 1024 * 1024;
+
+    private ModConverter() {
+    }
+
+    public static String analyze(Context context, Uri uri) {
+        if (context == null || uri == null) {
+            return "ПОМИЛКА: файл мода не вибрано.";
+        }
+
+        Set<String> files = new HashSet<>();
+        Set<String> missing = new LinkedHashSet<>();
+        ArrayList<String> xmlFiles = new ArrayList<>();
+        ArrayList<byte[]> xmlContents = new ArrayList<>();
+
+        int totalFiles = 0;
+        int xmlCount = 0;
+        int i3dCount = 0;
+        int ddsCount = 0;
+        int luaCount = 0;
+        int audioCount = 0;
+        int otherCount = 0;
+        String modDescVersion = "не знайдено";
+        String modAuthor = "не вказано";
+        boolean zipOpened = false;
+
+        StringBuilder report = new StringBuilder();
+
+        try (InputStream input =
+                     context.getContentResolver().openInputStream(uri);
+             ZipInputStream zip = new ZipInputStream(input)) {
+
+            if (input == null) {
+                return "ПОМИЛКА: неможливо відкрити файл.";
+            }
+
+            ZipEntry entry;
+
+            while ((entry = zip.getNextEntry()) != null) {
+                if (entry.isDirectory()) {
+                    zip.closeEntry();
+                    continue;
+                }
+
+                String path = normalize(entry.getName());
+
+                if (path.isEmpty() || path.startsWith("../")
+                        || path.contains("/../")) {
+                    zip.closeEntry();
+                    continue;
+                }
+
+                zipOpened = true;
+                totalFiles++;
+                files.add(path);
+
+                String lower = path.toLowerCase(Locale.ROOT);
+
+                if (lower.endsWith(".xml")) {
+                    xmlCount++;
+
+                    byte[] content = readLimited(zip, MAX_FILE_SIZE);
+
+                    if (content != null) {
+                        xmlFiles.add(path);
+                        xmlContents.add(content);
+
+                        if (lower.endsWith("moddesc.xml")) {
+                            String[] info = readModDesc(content);
+                            modDescVersion = info[0];
+                            modAuthor = info[1];
+                        }
+                    }
+                } else {
+                    if (lower.endsWith(".i3d")) {
+                        i3dCount++;
+                    } else if (lower.endsWith(".dds")) {
+                        ddsCount++;
+                    } else if (lower.endsWith(".lua")) {
+                        luaCount++;
+                    } else if (lower.endsWith(".wav")
+                            || lower.endsWith(".ogg")
+                            || lower.endsWith(".mp3")) {
+                        audioCount++;
+                    } else {
+                        otherCount++;
+                    }
+                }
+
+                zip.closeEntry();
+            }
+
+        } catch (Exception e) {
+            return "ПОМИЛКА ЧИТАННЯ ZIP:\n" + e.getMessage();
+        }
+
+        if (!zipOpened) {
+            return "ПОМИЛКА: архів порожній або має неправильний формат.";
+        }
+
+        for (int i = 0; i < xmlFiles.size(); i++) {
+            findReferences(
+                    xmlFiles.get(i),
+                    xmlContents.get(i),
+                    files,
+                    missing
+            );
+        }
+
+        report.append("ELMERS FS19 → FS20\n");
+        report.append("CONVERTER 6.0\n\n");
+        report.append("ЗВІТ ПЕРЕВІРКИ МОДА\n\n");
+
+        report.append("Файлів в архіві: ")
+                .append(totalFiles).append("\n");
+
+        report.append("XML-файлів: ")
+                .append(xmlCount).append("\n");
+
+        report.append("I3D-моделей: ")
+                .append(i3dCount).append("\n");
+
+        report.append("DDS-текстур: ")
+                .append(ddsCount).append("\n");
+
+        report.append("Lua-скриптів: ")
+                .append(luaCount).append("\n");
+
+        report.append("Аудіофайлів: ")
+                .append(audioCount).append("\n");
+
+        report.append("Інших файлів: ")
+                .append(otherCount).append("\n\n");
+
+        report.append("ВЕРСІЯ modDesc: ")
+                .append(modDescVersion).append("\n");
+
+        report.append("АВТОР: ")
+                .append(modAuthor).append("\n\n");
+
+        report.append("ВІДСУТНІ ЗАЛЕЖНОСТІ: ")
+                .append(missing.size()).append("\n");
+
+        if (missing.isEmpty()) {
+            report.append("Не знайдено очевидних відсутніх файлів.\n");
+        } else {
+            for (String item : missing) {
+                report.append("- ").append(item).append("\n");
+            }
+        }
+
+        report.append("\nСТАТУС: ");
+
+        if (xmlCount == 0) {
+            report.append("XML-файли не знайдені.");
+        } else if (missing.isEmpty()) {
+            report.append("Первинну перевірку завершено.");
+        } else {
+            report.append("Потрібна перевірка залежностей.");
+        }
+
+        report.append("\n\nЦей звіт не підтверджує повну сумісність ");
+        report.append("з Farming Simulator 20 V8.");
+
+        return report.toString();
+    }
+
+    private static byte[] readLimited(
+            InputStream input, int maxSize) throws Exception {
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        int count;
+
+        while ((count = input.read(buffer)) != -1) {
+            total += count;
+
+            if (total > maxSize) {
+                return null;
+            }
+
+            output.write(buffer, 0, count);
+        }
+
+        return output.toByteArray();
+    }
+
+    private static String[] readModDesc(byte[] content) {
+        String version = "не знайдено";
+        String author = "не вказано";
+
+        try {
+            XmlPullParser parser = Xml.newPullParser();
+            parser.setInput(
+                    new ByteArrayInputStream(content),
+                    "UTF-8"
+            );
+
+            int event = parser.getEventType();
+
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG
+                        && "modDesc".equals(parser.getName())) {
+
+                    String value = parser.getAttributeValue(
+                            null, "descVersion"
+                    );
+
+                    if (value != null) {
+                        version = value;
+                    }
+                }
+
+                if (event == XmlPullParser.START_TAG
+                        && "author".equals(parser.getName())) {
+
+                    author = parser.nextText();
+                }
+
+                event = parser.next();
+            }
+
+        } catch (Exception e) {
+            version = "помилка читання";
+        }
+
+        return new String[]{version, author};
+    }
+
+    private static void findReferences(
+            String xmlPath,
+            byte[] content,
+            Set<String> files,
+            Set<String> missing) {
+
+        try {
+            XmlPullParser parser = Xml.newPullParser();
+            parser.setInput(
+                    new ByteArrayInputStream(content),
+                    "UTF-8"
+            );
+
+            int event = parser.getEventType();
+
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG) {
+                    for (int i = 0;
+                         i < parser.getAttributeCount(); i++) {
+
+                        String value = parser.getAttributeValue(i);
+
+                        if (isFileReference(value)) {
+                            checkReference(
+                                    xmlPath,
+                                    value,
+                                    files,
+                                    missing
+                            );
+                        }
+                    }
+                }
+
+                event = parser.next();
+            }
+
+        } catch (Exception ignored) {
+            missing.add("Не вдалося прочитати XML: " + xmlPath);
+        }
+    }
+
+    private static boolean isFileReference(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return false;
+        }
+
+        String path = value.trim().toLowerCase(Locale.ROOT);
+
+        if (path.startsWith("$")
+                || path.startsWith("data/")
+                || path.startsWith("shared/")
+                || path.startsWith("vehicles/")) {
+            return false;
+        }
+
+        return path.endsWith(".i3d")
+                || path.endsWith(".xml")
+                || path.endsWith(".dds")
+                || path.endsWith(".png")
+                || path.endsWith(".jpg")
+                || path.endsWith(".lua")
+                || path.endsWith(".wav")
+                || path.endsWith(".ogg")
+                || path.endsWith(".shapes");
+    }
+
+    private static void checkReference(
+            String xmlPath,
+            String reference,
+            Set<String> files,
+            Set<String> missing) {
+
+        String ref = normalize(reference);
+
+        if (ref.isEmpty() || ref.startsWith("$")) {
+            return;
+        }
+
+        String directory = "";
+
+        int slash = xmlPath.lastIndexOf('/');
+
+        if (slash >= 0) {
+            directory = xmlPath.substring(0, slash + 1);
+        }
+
+        String relative = normalize(directory + ref);
+
+        if (!files.contains(relative) && !files.contains(ref)) {
+            missing.add(relative);
+        }
+    }
+
+    private static String normalize(String path) {
+        if (path == null) {
+            return "";
+        }
+
+        String result = path.replace('\\', '/').trim();
+
+        while (result.startsWith("./")) {
+            result = result.substring(2);
+        }
+
+        while (result.contains("//")) {
+            result = result.replace("//", "/");
+        }
+
+        return result;
+    }
+}
