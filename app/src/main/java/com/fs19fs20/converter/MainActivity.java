@@ -590,6 +590,8 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // ВИПРАВЛЕНЕ ЗБЕРЕЖЕННЯ ZIP З ПЕРЕВІРКОЮ
+
     private void saveZip(Uri destinationUri) {
         final Uri sourceUri = selectedUri;
 
@@ -600,35 +602,80 @@ public class MainActivity extends Activity {
             return;
         }
 
+        Toast.makeText(this,
+                "Створення ZIP розпочато...",
+                Toast.LENGTH_LONG).show();
+
         new Thread(() -> {
             try {
                 OutputStream out =
                         getContentResolver().openOutputStream(
-                                destinationUri);
+                                destinationUri, "w");
 
                 if (out == null) {
                     throw new Exception(
-                            "Не вдалося створити ZIP-файл.");
+                            "Не вдалося відкрити файл для запису.");
                 }
 
-                try (OutputStream zipOut = out) {
-                    ModConverter.createZip(
-                            MainActivity.this,
-                            sourceUri,
-                            zipOut
-                    );
+                ModConverter.createZip(
+                        MainActivity.this,
+                        sourceUri,
+                        out
+                );
+
+                long writtenBytes = 0;
+                int entries = 0;
+
+                java.io.InputStream checkInput =
+                        getContentResolver().openInputStream(
+                                destinationUri);
+
+                if (checkInput == null) {
+                    throw new Exception(
+                            "Не вдалося перевірити збережений ZIP.");
                 }
+
+                try (java.util.zip.ZipInputStream checkZip =
+                             new java.util.zip.ZipInputStream(
+                                     checkInput)) {
+
+                    byte[] buffer = new byte[8192];
+                    java.util.zip.ZipEntry entry;
+
+                    while ((entry = checkZip.getNextEntry()) != null) {
+                        entries++;
+
+                        int count;
+                        while ((count = checkZip.read(buffer)) != -1) {
+                            writtenBytes += count;
+                        }
+
+                        checkZip.closeEntry();
+                    }
+                }
+
+                if (entries == 0 || writtenBytes == 0) {
+                    throw new Exception(
+                            "Створений ZIP порожній або пошкоджений.");
+                }
+
+                final long finalBytes = writtenBytes;
+                final int finalEntries = entries;
 
                 runOnUiThread(() -> Toast.makeText(
                         MainActivity.this,
-                        "ZIP-копію збережено. Мод ще не конвертовано.",
+                        "ZIP перевірено! Файлів: "
+                                + finalEntries
+                                + ", даних: "
+                                + (finalBytes / 1024 / 1024)
+                                + " МБ. Це копія, не повна конвертація.",
                         Toast.LENGTH_LONG
                 ).show());
 
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(
                         MainActivity.this,
-                        "Помилка ZIP: " + e.getMessage(),
+                        "ПОМИЛКА ZIP: " + e.getMessage(),
                         Toast.LENGTH_LONG
                 ).show());
             }
