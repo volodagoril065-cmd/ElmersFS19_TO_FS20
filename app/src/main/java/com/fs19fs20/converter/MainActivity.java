@@ -89,7 +89,8 @@ public class MainActivity extends Activity {
         Button back = darkButton("‹");
         back.setTextSize(25);
         back.setOnClickListener(v -> showHome());
-        top.addView(back, new LinearLayout.LayoutParams(dp(55), dp(45)));
+        top.addView(back,
+                new LinearLayout.LayoutParams(dp(55), dp(45)));
 
         TextView brand = new TextView(this);
         brand.setText("CASE IH");
@@ -97,24 +98,26 @@ public class MainActivity extends Activity {
         brand.setTextSize(22);
         brand.setGravity(Gravity.CENTER);
         brand.setTypeface(null, Typeface.BOLD_ITALIC);
-        top.addView(brand, new LinearLayout.LayoutParams(0, dp(45), 1));
+        top.addView(brand,
+                new LinearLayout.LayoutParams(0, dp(45), 1));
 
         Button home = darkButton("⌂");
         home.setTextSize(22);
         home.setOnClickListener(v -> showHome());
-        top.addView(home, new LinearLayout.LayoutParams(dp(55), dp(45)));
+        top.addView(home,
+                new LinearLayout.LayoutParams(dp(55), dp(45)));
 
         root.addView(top);
 
         android.view.View line = new android.view.View(this);
         line.setBackgroundColor(RED);
+
         LinearLayout.LayoutParams lineParams =
                 new LinearLayout.LayoutParams(-1, dp(3));
         lineParams.setMargins(0, dp(10), 0, dp(15));
         root.addView(line, lineParams);
 
-        TextView heading = text(title, 23, WHITE, true);
-        root.addView(heading);
+        root.addView(text(title, 23, WHITE, true));
 
         TextView sub = text(subtitle, 13, GRAY, false);
         LinearLayout.LayoutParams subParams =
@@ -130,7 +133,11 @@ public class MainActivity extends Activity {
         t.setTextColor(color);
         t.setTextSize(size);
         t.setPadding(0, dp(4), 0, dp(4));
-        if (bold) t.setTypeface(null, Typeface.BOLD);
+
+        if (bold) {
+            t.setTypeface(null, Typeface.BOLD);
+        }
+
         return t;
     }
 
@@ -144,6 +151,7 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(-1, -2);
         p.setMargins(0, dp(5), 0, dp(8));
         root.addView(c, p);
+
         return c;
     }
 
@@ -176,6 +184,15 @@ public class MainActivity extends Activity {
         root.addView(b, p);
     }
 
+    private void addButton(Button b, Runnable action) {
+        b.setOnClickListener(v -> action.run());
+
+        LinearLayout.LayoutParams p =
+                new LinearLayout.LayoutParams(-1, dp(53));
+        p.setMargins(0, dp(5), 0, dp(5));
+        root.addView(b, p);
+    }
+
     private void section(String label) {
         LinearLayout c = card();
         c.addView(text(label, 16, RED, true));
@@ -186,6 +203,7 @@ public class MainActivity extends Activity {
                 "VERSION 6.0     •     VOVA GRAF");
 
         LinearLayout banner = card();
+
         TextView tractor = text("🚜", 55, RED, true);
         tractor.setGravity(Gravity.CENTER);
         banner.addView(tractor);
@@ -305,6 +323,7 @@ public class MainActivity extends Activity {
                 13, GRAY, false));
 
         section("ЕТАПИ AUTO CHECK");
+
         LinearLayout steps = card();
         steps.addView(text("01  Перевірка ZIP", 14, WHITE, false));
         steps.addView(text("02  Аналіз modDesc та XML", 14, WHITE, false));
@@ -312,11 +331,13 @@ public class MainActivity extends Activity {
         steps.addView(text("04  Перевірка Lua та залежностей", 14, WHITE, false));
         steps.addView(text("05  Формування звіту", 14, WHITE, false));
 
-        addButton(redButton("ЗАПУСТИТИ AUTO CHECK"),
-                () -> {
-                    if (selectedUri == null) chooseZip();
-                    else analyzeMod();
-                });
+        addButton(redButton("ЗАПУСТИТИ AUTO CHECK"), () -> {
+            if (selectedUri == null) {
+                chooseZip();
+            } else {
+                analyzeMod();
+            }
+        });
 
         addButton(darkButton("ВІДКРИТИ ЗВІТ"),
                 this::showReport);
@@ -326,6 +347,7 @@ public class MainActivity extends Activity {
 
     private void showMaps() {
         page("КАРТИ", "Перевірка карт FS19");
+
         LinearLayout c = card();
         c.addView(text("АНАЛІЗ КАРТИ", 17, RED, true));
         c.addView(text("• modDesc та структура архіву",
@@ -339,17 +361,17 @@ public class MainActivity extends Activity {
 
         addButton(redButton("ВИБРАТИ КАРТУ"),
                 this::chooseZip);
+
         note("Спеціальна конвертація карт ще розробляється. Зараз доступний загальний AUTO CHECK.");
     }
 
     private void showVehicles() {
         page("ТЕХНІКА", "Трактори, комбайни та обладнання");
+
         LinearLayout c = card();
         c.addView(text("АНАЛІЗ ТЕХНІКИ", 17, RED, true));
-        c.addView(text("• Vehicle XML",
-                14, WHITE, false));
-        c.addView(text("• I3D-моделі",
-                14, WHITE, false));
+        c.addView(text("• Vehicle XML", 14, WHITE, false));
+        c.addView(text("• I3D-моделі", 14, WHITE, false));
         c.addView(text("• Конфігурації та спеціалізації",
                 14, WHITE, false));
         c.addView(text("• Звуки та текстури",
@@ -357,6 +379,7 @@ public class MainActivity extends Activity {
 
         addButton(redButton("ВИБРАТИ МОД ТЕХНІКИ"),
                 this::chooseZip);
+
         note("Сумісність Lua API та моделей потребує окремої перевірки й тестування в грі.");
     }
 
@@ -376,6 +399,7 @@ public class MainActivity extends Activity {
 
         addButton(redButton("ВИБРАТИ ZIP"),
                 this::chooseZip);
+
         note("Підрахунок та перевірка посилань доступні в AUTO CHECK. Перетворення форматів текстур поки не реалізовано.");
     }
 
@@ -421,14 +445,6 @@ public class MainActivity extends Activity {
         c.addView(text("ⓘ  " + message, 13, GRAY, false));
     }
 
-    private void addButton(Button b, Runnable action) {
-        b.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams p =
-                new LinearLayout.LayoutParams(-1, dp(53));
-        p.setMargins(0, dp(5), 0, dp(5));
-        root.addView(b, p);
-    }
-
     private void chooseZip() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");
@@ -464,7 +480,9 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
 
         if (resultCode != RESULT_OK || data == null
-                || data.getData() == null) return;
+                || data.getData() == null) {
+            return;
+        }
 
         Uri uri = data.getData();
 
@@ -475,9 +493,11 @@ public class MainActivity extends Activity {
             try {
                 getContentResolver().takePersistableUriPermission(
                         uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (Exception ignored) { }
+            } catch (Exception ignored) {
+            }
 
             showConversion();
+
             Toast.makeText(this,
                     "Вибрано: " + selectedName,
                     Toast.LENGTH_SHORT).show();
@@ -495,12 +515,17 @@ public class MainActivity extends Activity {
 
         try (Cursor c = getContentResolver().query(
                 uri, null, null, null, null)) {
+
             if (c != null && c.moveToFirst()) {
                 int index = c.getColumnIndex(
                         OpenableColumns.DISPLAY_NAME);
-                if (index >= 0) name = c.getString(index);
+
+                if (index >= 0) {
+                    name = c.getString(index);
+                }
             }
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+        }
 
         return name;
     }
@@ -521,6 +546,7 @@ public class MainActivity extends Activity {
             progressBar.setProgress(0);
             progressBar.setIndeterminate(true);
         }
+
         if (statusText != null) {
             statusText.setText("ВИКОНУЄТЬСЯ AUTO CHECK...");
         }
@@ -544,6 +570,7 @@ public class MainActivity extends Activity {
                     progressBar.setIndeterminate(false);
                     progressBar.setProgress(100);
                 }
+
                 if (statusText != null) {
                     statusText.setText("AUTO CHECK ЗАВЕРШЕНО");
                 }
@@ -556,10 +583,8 @@ public class MainActivity extends Activity {
 
                 if (report.startsWith("ПОМИЛКА")) {
                     Toast.makeText(this,
-                            "ZIP-копію не створено через помилку аналізу.",
+                            "Перевірте ZIP-файл і повторіть аналіз.",
                             Toast.LENGTH_LONG).show();
-                } else {
-                    chooseZipDestination();
                 }
             });
         }).start();
@@ -586,11 +611,13 @@ public class MainActivity extends Activity {
                             "Не вдалося створити ZIP-файл.");
                 }
 
-                ModConverter.createZip(
-                        MainActivity.this,
-                        sourceUri,
-                        out
-                );
+                try (OutputStream zipOut = out) {
+                    ModConverter.createZip(
+                            MainActivity.this,
+                            sourceUri,
+                            zipOut
+                    );
+                }
 
                 runOnUiThread(() -> Toast.makeText(
                         MainActivity.this,
@@ -618,6 +645,16 @@ public class MainActivity extends Activity {
 
         addButton(redButton("ЗБЕРЕГТИ ЗВІТ У ЗАВАНТАЖЕННЯ"),
                 this::saveReport);
+
+        if (selectedUri != null
+                && !lastReport.startsWith("ПОМИЛКА")
+                && !lastReport.equals("Звітів ще немає.")) {
+
+            addButton(redButton("ЗБЕРЕГТИ ZIP-МОД ПІСЛЯ АНАЛІЗУ"),
+                    this::chooseZipDestination);
+
+            note("Поки зберігається копія оригінального ZIP. Повна конвертація ще розробляється.");
+        }
     }
 
     private void saveReport() {
@@ -639,13 +676,19 @@ public class MainActivity extends Activity {
                         MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                         values);
 
-                if (uri == null) throw new Exception(
-                        "Не вдалося створити файл.");
+                if (uri == null) {
+                    throw new Exception(
+                            "Не вдалося створити файл.");
+                }
 
                 try (OutputStream out =
                              getContentResolver().openOutputStream(uri)) {
-                    if (out == null) throw new Exception(
-                            "Не вдалося відкрити файл.");
+
+                    if (out == null) {
+                        throw new Exception(
+                                "Не вдалося відкрити файл.");
+                    }
+
                     out.write(lastReport.getBytes("UTF-8"));
                 }
 
@@ -670,11 +713,17 @@ public class MainActivity extends Activity {
     private void writeReport(Uri uri) {
         try (OutputStream out =
                      getContentResolver().openOutputStream(uri)) {
-            if (out == null) throw new Exception(
-                    "Не вдалося відкрити файл.");
+
+            if (out == null) {
+                throw new Exception(
+                        "Не вдалося відкрити файл.");
+            }
+
             out.write(lastReport.getBytes("UTF-8"));
+
             Toast.makeText(this, "Звіт збережено.",
                     Toast.LENGTH_LONG).show();
+
         } catch (Exception e) {
             Toast.makeText(this,
                     "Помилка: " + e.getMessage(),
