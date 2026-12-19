@@ -11,20 +11,31 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 public final class ModConverter {
 
-    private static final int MAX_FILE_SIZE = 8 * 1024 * 1024;
+    private static final String TARGET_DESC_VERSION = "43";
+    private static final int MAX_MODDESC_SIZE = 2 * 1024 * 1024;
 
     private ModConverter() {
+    }
+
+    private static class ModInfo {
+        String version = "не знайдено";
+        String author = "не вказано";
+        int specializations;
+        int sourceFiles;
+        int vehicleTypes;
+        String error;
     }
 
     public static String analyze(Context context, Uri uri) {
@@ -33,34 +44,22 @@ public final class ModConverter {
             return "ПОМИЛКА: файл не вибрано.";
         }
 
-        Set<String> files = new HashSet<>();
-        Set<String> duplicates = new LinkedHashSet<>();
-        Set<String> missing = new LinkedHashSet<>();
-        Set<String> errors = new LinkedHashSet<>();
-
-        ArrayList<String> paths = new ArrayList<>();
-        ArrayList<byte[]> contents = new ArrayList<>();
-
         int total = 0;
         int xml = 0;
         int i3d = 0;
+        int shapes = 0;
         int textures = 0;
         int lua = 0;
         int audio = 0;
         int other = 0;
+
         int large = 0;
-
-        int tractors = 0;
-        int combines = 0;
-        int trucks = 0;
-        int trailers = 0;
-        int equipment = 0;
-
-        String version = "не знайдено";
-        String author = "не вказано";
+        int duplicates = 0;
 
         boolean zipOpened = false;
-        boolean modDescFound = false;
+        byte[] modDescData = null;
+
+        Set<String> files = new HashSet<>();
 
         try {
             InputStream input =
@@ -76,14 +75,21 @@ public final class ModConverter {
 
                 while ((entry = zip.getNextEntry()) != null) {
 
-                    if (entry.isDirectory()) {
+                    String rawName = entry.getName();
+
+                    if (!isSafeEntryName(rawName)) {
                         zip.closeEntry();
                         continue;
                     }
 
-                    String path = normalize(entry.getName());
+                    String path = normalize(rawName);
 
-                    if (!isSafePath(path)) {
+                    if (path.isEmpty()) {
+                        zip.closeEntry();
+                        continue;
+                    }
+
+                    if (entry.isDirectory()) {
                         zip.closeEntry();
                         continue;
                     }
@@ -94,74 +100,59 @@ public final class ModConverter {
                     String lower = path.toLowerCase(Locale.ROOT);
 
                     if (!files.add(lower)) {
-                        duplicates.add(path);
+                        duplicates++;
+                        zip.closeEntry();
+                        continue;
                     }
 
-                    if (isXml(lower) || lower.endsWith(".i3d")) {
+                    if (lower.equals("moddesc.xml")) {
 
-                        byte[] data = readLimited(zip, MAX_FILE_SIZE);
+                        modDescData = readLimited(
+                                zip, MAX_MODDESC_SIZE);
 
-                        if (data == null) {
+                        if (modDescData == null) {
                             large++;
-                        } else {
-                            paths.add(path);
-                            contents.add(data);
-
-                            String content = new String(
-                                    data,
-                                    java.nio.charset.StandardCharsets.UTF_8
-                            ).toLowerCase(Locale.ROOT);
-
-                            if (lower.endsWith(".xml")) {
-                                xml++;
-
-                                if (lower.equals("moddesc.xml")
-                                        || lower.endsWith("/moddesc.xml")) {
-
-                                    String[] info = readModDesc(data);
-
-                                    version = info[0];
-                                    author = info[1];
-                                    modDescFound = true;
-
-                                    if (info[2] != null) {
-                                        errors.add(
-                                                "modDesc.xml: " + info[2]);
-                                    }
-                                }
-
-                                String category =
-                                        detectCategory(lower, content);
-
-                                if ("TRACTOR".equals(category)) {
-                                    tractors++;
-                                } else if ("COMBINE".equals(category)) {
-                                    combines++;
-                                } else if ("TRUCK".equals(category)) {
-                                    trucks++;
-                                } else if ("TRAILER".equals(category)) {
-                                    trailers++;
-                                } else if ("EQUIPMENT".equals(category)) {
-                                    equipment++;
-                                }
-                            } else {
-                                i3d++;
-                            }
                         }
 
-                    } else if (isTexture(lower)) {
-                        textures++;
-
-                    } else if (lower.endsWith(".lua")) {
-                        lua++;
-
-                    } else if (lower.endsWith(".wav")
-                            || lower.endsWith(".ogg")
-                            || lower.endsWith(".mp3")) {
-                        audio++;
-
                     } else {
-                        other++;
+
+                        String ext = extension(lower);
+
+                        switch (ext) {
+                            case ".xml":
+                                xml++;
+                                break;
+
+                            case ".i3d":
+                                i3d++;
+                                break;
+
+                            case ".shapes":
+                                shapes++;
+                                break;
+
+                            case ".dds":
+                            case ".png":
+                            case ".jpg":
+                            case ".jpeg":
+                            case ".tga":
+                                textures++;
+                                break;
+
+                            case ".lua":
+                                lua++;
+                                break;
+
+                            case ".wav":
+                            case ".ogg":
+                            case ".mp3":
+                                audio++;
+                                break;
+
+                            default:
+                                other++;
+                                break;
+                        }
                     }
 
                     zip.closeEntry();
@@ -176,16 +167,6 @@ public final class ModConverter {
             return "ПОМИЛКА: архів порожній або неправильний.";
         }
 
-        for (int i = 0; i < paths.size(); i++) {
-            checkReferences(
-                    paths.get(i),
-                    contents.get(i),
-                    files,
-                    missing,
-                    errors
-            );
-        }
-
         StringBuilder report = new StringBuilder();
 
         report.append("ELMERS FS19 → FS20\n");
@@ -196,129 +177,73 @@ public final class ModConverter {
         report.append("Файлів: ").append(total).append("\n");
         report.append("XML: ").append(xml).append("\n");
         report.append("I3D: ").append(i3d).append("\n");
+        report.append("SHAPES: ").append(shapes).append("\n");
         report.append("Текстур: ").append(textures).append("\n");
         report.append("Lua: ").append(lua).append("\n");
         report.append("Аудіо: ").append(audio).append("\n");
         report.append("Інших: ").append(other).append("\n\n");
 
-        report.append("ВИЗНАЧЕННЯ ТЕХНІКИ\n");
-        report.append("Тракторів: ").append(tractors).append("\n");
-        report.append("Комбайнів: ").append(combines).append("\n");
-        report.append("Вантажівок: ").append(trucks).append("\n");
-        report.append("Причепів: ").append(trailers).append("\n");
-        report.append("Обладнання: ").append(equipment).append("\n\n");
+        report.append("ПЕРЕВІРКА ZIP\n");
+        report.append("Дублікатів: ").append(duplicates).append("\n");
+        report.append("Великих файлів: ").append(large).append("\n\n");
 
         report.append("ІНФОРМАЦІЯ ПРО МОД\n");
-        report.append("modDesc: ")
-                .append(modDescFound ? "ЗНАЙДЕНО" : "НЕ ЗНАЙДЕНО")
-                .append("\n");
-        report.append("descVersion: ").append(version).append("\n");
-        report.append("Автор: ").append(author).append("\n\n");
 
-        report.append("ПЕРЕВІРКА ZIP\n");
-        report.append("Дублікатів: ").append(duplicates.size()).append("\n");
-        report.append("Великих файлів: ").append(large).append("\n");
+        if (modDescData == null) {
 
-        for (String item : duplicates) {
-            report.append("Дублікат: ").append(item).append("\n");
+            report.append("modDesc.xml: НЕ ЗНАЙДЕНО\n");
+
+        } else {
+
+            ModInfo info = readModDesc(modDescData);
+
+            report.append("modDesc.xml: ЗНАЙДЕНО\n");
+            report.append("descVersion: ")
+                    .append(info.version).append("\n");
+            report.append("Автор: ")
+                    .append(info.author).append("\n");
+            report.append("Спеціалізацій: ")
+                    .append(info.specializations).append("\n");
+            report.append("Source files: ")
+                    .append(info.sourceFiles).append("\n");
+            report.append("Типів техніки: ")
+                    .append(info.vehicleTypes).append("\n");
+
+            if (info.error != null) {
+                report.append("Помилка XML: ")
+                        .append(info.error).append("\n");
+            }
         }
 
-        report.append("\nПЕРЕВІРКА XML / I3D\n");
-        report.append("Помилок читання: ")
-                .append(errors.size()).append("\n");
-
-        for (String item : errors) {
-            report.append(item).append("\n");
-        }
-
-        report.append("\nПЕРЕВІРКА ЗАЛЕЖНОСТЕЙ\n");
-        report.append("Підозрілих посилань: ")
-                .append(missing.size()).append("\n");
-
-        for (String item : missing) {
-            report.append("Не знайдено: ").append(item).append("\n");
-        }
-
-        report.append("\nПЕРЕВІРКА LUA\n");
-        report.append("Скриптів: ").append(lua).append("\n");
+        report.append("\nАНАЛІЗ СУМІСНОСТІ\n");
 
         if (lua > 0) {
-            report.append(
-                    "Потрібна перевірка сумісності Lua API FS20.\n");
+            report.append("Знайдено Lua. Потрібна перевірка API FS20.\n");
         }
 
-        report.append("\nРЕЗУЛЬТАТ\n");
+        if (i3d > 0) {
+            report.append("Знайдено I3D. Потрібна перевірка моделей.\n");
+        }
 
-        if (!modDescFound) {
-            report.append("ПОМИЛКА: відсутній modDesc.xml.\n");
-        } else if (!errors.isEmpty()) {
-            report.append("ПОТРІБНО ПЕРЕВІРИТИ XML/I3D.\n");
-        } else if (!missing.isEmpty()) {
-            report.append("ПОТРІБНО ПЕРЕВІРИТИ ЗАЛЕЖНОСТІ.\n");
+        if (shapes > 0) {
+            report.append("Знайдено SHAPES. Файли збережуться.\n");
+        }
+
+        if (modDescData == null) {
+            report.append("Конвертація неможлива без modDesc.xml.\n");
         } else {
-            report.append("СТРУКТУРНУ ПЕРЕВІРКУ ПРОЙДЕНО.\n");
-        }
-
-        if (large > 0) {
-            report.append("Частину великих файлів не перевірено.\n");
+            report.append(
+                    "Профіль modDesc.xml: цільова descVersion 43.\n");
         }
 
         report.append("\nВАЖЛИВО\n");
         report.append(
-                "Визначення техніки виконується за назвами "
-                + "файлів і вмістом XML. Це не підтверджує "
-                + "сумісність із FS20. Автоматичне перетворення "
-                + "Lua, I3D та фізики поки не виконується.\n"
+                "Аналіз не підтверджує повну сумісність із FS20. "
+                + "Lua, I3D, фізика, шейдери та спеціалізації "
+                + "потребують окремої адаптації.\n"
         );
 
         return report.toString();
-    }
-
-    private static String detectCategory(
-            String path, String content) {
-
-        String value = (path + " " + content)
-                .toLowerCase(Locale.ROOT);
-
-        if (containsAny(value, "combine", "harvester",
-                "mähdrescher", "комбайн")) {
-            return "COMBINE";
-        }
-
-        if (containsAny(value, "tractor", "трактор",
-                "trekker")) {
-            return "TRACTOR";
-        }
-
-        if (containsAny(value, "truck", "lorry",
-                "вантажівка")) {
-            return "TRUCK";
-        }
-
-        if (containsAny(value, "trailer", "прицеп",
-                "причіп")) {
-            return "TRAILER";
-        }
-
-        if (containsAny(value, "implement", "plough",
-                "cultivator", "seeder", "mower",
-                "sprayer", "equipment", "обладнання")) {
-            return "EQUIPMENT";
-        }
-
-        return "UNKNOWN";
-    }
-
-    private static boolean containsAny(
-            String text, String... words) {
-
-        for (String word : words) {
-            if (text.contains(word)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public static void createZip(
@@ -328,29 +253,53 @@ public final class ModConverter {
 
         if (context == null || sourceUri == null
                 || destination == null) {
+
             throw new Exception(
                     "Не вказано файл або місце збереження.");
         }
 
+        // Спочатку перевіряємо modDesc.xml.
+        byte[] originalModDesc =
+                findModDesc(context, sourceUri);
+
+        if (originalModDesc == null) {
+            throw new Exception(
+                    "У моді не знайдено modDesc.xml.");
+        }
+
+        byte[] convertedModDesc =
+                convertModDesc(originalModDesc);
+
         InputStream source =
-                context.getContentResolver().openInputStream(sourceUri);
+                context.getContentResolver()
+                        .openInputStream(sourceUri);
 
         if (source == null) {
             throw new Exception("Не вдалося відкрити ZIP.");
         }
 
         try (ZipInputStream zip = new ZipInputStream(source);
-             ZipOutputStream output = new ZipOutputStream(destination)) {
+             ZipOutputStream output =
+                     new ZipOutputStream(destination)) {
 
             Set<String> added = new HashSet<>();
+
             byte[] buffer = new byte[8192];
+
             ZipEntry entry;
 
             while ((entry = zip.getNextEntry()) != null) {
 
-                String name = normalize(entry.getName());
+                String rawName = entry.getName();
 
-                if (!isSafePath(name)) {
+                if (!isSafeEntryName(rawName)) {
+                    zip.closeEntry();
+                    continue;
+                }
+
+                String name = normalize(rawName);
+
+                if (name.isEmpty()) {
                     zip.closeEntry();
                     continue;
                 }
@@ -362,19 +311,27 @@ public final class ModConverter {
                     continue;
                 }
 
-                ZipEntry copy = new ZipEntry(name);
+                ZipEntry newEntry = new ZipEntry(name);
 
                 if (entry.getTime() >= 0) {
-                    copy.setTime(entry.getTime());
+                    newEntry.setTime(entry.getTime());
                 }
 
-                output.putNextEntry(copy);
+                output.putNextEntry(newEntry);
 
                 if (!entry.isDirectory()) {
-                    int count;
 
-                    while ((count = zip.read(buffer)) != -1) {
-                        output.write(buffer, 0, count);
+                    if (key.equals("moddesc.xml")) {
+
+                        output.write(convertedModDesc);
+
+                    } else {
+
+                        int count;
+
+                        while ((count = zip.read(buffer)) != -1) {
+                            output.write(buffer, 0, count);
+                        }
                     }
                 }
 
@@ -386,35 +343,184 @@ public final class ModConverter {
         }
     }
 
-    private static boolean isXml(String path) {
-        return path.endsWith(".xml");
+    private static byte[] findModDesc(
+            Context context, Uri uri) throws Exception {
+
+        InputStream input =
+                context.getContentResolver().openInputStream(uri);
+
+        if (input == null) {
+            throw new Exception("Не вдалося відкрити архів.");
+        }
+
+        try (ZipInputStream zip = new ZipInputStream(input)) {
+
+            ZipEntry entry;
+
+            while ((entry = zip.getNextEntry()) != null) {
+
+                if (!isSafeEntryName(entry.getName())) {
+                    zip.closeEntry();
+                    continue;
+                }
+
+                String name = normalize(entry.getName());
+
+                if (!entry.isDirectory()
+                        && name.equalsIgnoreCase("modDesc.xml")) {
+
+                    byte[] data =
+                            readLimited(zip, MAX_MODDESC_SIZE);
+
+                    if (data == null) {
+                        throw new Exception(
+                                "modDesc.xml завеликий.");
+                    }
+
+                    return data;
+                }
+
+                zip.closeEntry();
+            }
+        }
+
+        return null;
     }
 
-    private static boolean isSafePath(String path) {
+    private static byte[] convertModDesc(byte[] original)
+            throws Exception {
 
-        if (path == null || path.isEmpty()) {
-            return false;
+        String xml = new String(
+                original, StandardCharsets.UTF_8);
+
+        Pattern pattern = Pattern.compile(
+                "(<modDesc\\b[^>]*\\bdescVersion\\s*=\\s*[\"'])"
+                        + "([^\"']+)"
+                        + "([\"'])",
+                Pattern.CASE_INSENSITIVE
+        );
+
+        Matcher matcher = pattern.matcher(xml);
+
+        if (!matcher.find()) {
+            throw new Exception(
+                    "Не знайдено descVersion у modDesc.xml.");
         }
 
-        if (path.startsWith("/") || path.startsWith("../")) {
-            return false;
+        String oldVersion = matcher.group(2);
+
+        if (!oldVersion.matches("\\d+")) {
+            throw new Exception(
+                    "Невідомий формат descVersion: " + oldVersion);
         }
 
-        return !path.equals("..")
-                && !path.contains("/../")
-                && !path.contains("\\");
+        String replacement =
+                matcher.group(1)
+                        + TARGET_DESC_VERSION
+                        + matcher.group(3);
+
+        String converted = matcher.replaceFirst(
+                Matcher.quoteReplacement(replacement));
+
+        return converted.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static ModInfo readModDesc(byte[] data) {
+
+        ModInfo info = new ModInfo();
+
+        try {
+            XmlPullParser parser = Xml.newPullParser();
+
+            parser.setInput(
+                    new ByteArrayInputStream(data), "UTF-8");
+
+            boolean insideSpecializations = false;
+            boolean insideVehicleTypes = false;
+
+            int event = parser.getEventType();
+
+            while (event != XmlPullParser.END_DOCUMENT) {
+
+                if (event == XmlPullParser.START_TAG) {
+
+                    String tag = parser.getName();
+
+                    if ("modDesc".equals(tag)) {
+
+                        String value = parser.getAttributeValue(
+                                null, "descVersion");
+
+                        if (value != null) {
+                            info.version = value;
+                        }
+                    }
+
+                    if ("author".equals(tag)) {
+
+                        String value = parser.nextText();
+
+                        if (value != null
+                                && !value.trim().isEmpty()) {
+                            info.author = value.trim();
+                        }
+                    }
+
+                    if ("specializations".equals(tag)) {
+                        insideSpecializations = true;
+                    }
+
+                    if ("vehicleTypes".equals(tag)) {
+                        insideVehicleTypes = true;
+                    }
+
+                    if (insideSpecializations
+                            && "specialization".equals(tag)) {
+                        info.specializations++;
+                    }
+
+                    if (insideVehicleTypes && "type".equals(tag)) {
+                        info.vehicleTypes++;
+                    }
+
+                    if ("sourceFile".equals(tag)) {
+                        info.sourceFiles++;
+                    }
+
+                } else if (event == XmlPullParser.END_TAG) {
+
+                    if ("specializations".equals(parser.getName())) {
+                        insideSpecializations = false;
+                    }
+
+                    if ("vehicleTypes".equals(parser.getName())) {
+                        insideVehicleTypes = false;
+                    }
+                }
+
+                event = parser.next();
+            }
+
+        } catch (Exception e) {
+            info.error = "не вдалося прочитати modDesc.xml";
+        }
+
+        return info;
     }
 
     private static byte[] readLimited(
             InputStream input, int maxSize) throws Exception {
 
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ByteArrayOutputStream output =
+                new ByteArrayOutputStream();
+
         byte[] buffer = new byte[8192];
 
         int total = 0;
         int count;
 
         while ((count = input.read(buffer)) != -1) {
+
             total += count;
 
             if (total > maxSize) {
@@ -427,177 +533,30 @@ public final class ModConverter {
         return output.toByteArray();
     }
 
-    private static String[] readModDesc(byte[] data) {
+    private static boolean isSafeEntryName(String name) {
 
-        String version = "не знайдено";
-        String author = "не вказано";
-        String error = null;
-
-        try {
-            XmlPullParser parser = Xml.newPullParser();
-            parser.setInput(
-                    new ByteArrayInputStream(data), "UTF-8");
-
-            int event = parser.getEventType();
-
-            while (event != XmlPullParser.END_DOCUMENT) {
-
-                if (event == XmlPullParser.START_TAG) {
-
-                    if ("modDesc".equals(parser.getName())) {
-                        String value = parser.getAttributeValue(
-                                null, "descVersion");
-
-                        if (value != null) {
-                            version = value;
-                        }
-                    }
-
-                    if ("author".equals(parser.getName())) {
-                        String value = parser.nextText();
-
-                        if (value != null
-                                && !value.trim().isEmpty()) {
-                            author = value.trim();
-                        }
-                    }
-                }
-
-                event = parser.next();
-            }
-
-        } catch (Exception e) {
-            error = "помилка читання XML";
-        }
-
-        return new String[]{version, author, error};
-    }
-
-    private static void checkReferences(
-            String xmlPath,
-            byte[] data,
-            Set<String> files,
-            Set<String> missing,
-            Set<String> errors) {
-
-        try {
-            XmlPullParser parser = Xml.newPullParser();
-            parser.setInput(
-                    new ByteArrayInputStream(data), "UTF-8");
-
-            int event = parser.getEventType();
-
-            while (event != XmlPullParser.END_DOCUMENT) {
-
-                if (event == XmlPullParser.START_TAG) {
-
-                    for (int i = 0;
-                         i < parser.getAttributeCount(); i++) {
-
-                        String value = parser.getAttributeValue(i);
-
-                        if (isFileReference(value)) {
-                            checkReference(
-                                    xmlPath,
-                                    value,
-                                    files,
-                                    missing
-                            );
-                        }
-                    }
-                }
-
-                event = parser.next();
-            }
-
-        } catch (Exception e) {
-            errors.add("Не вдалося прочитати: " + xmlPath);
-        }
-    }
-
-    private static boolean isFileReference(String value) {
-
-        if (value == null || value.trim().isEmpty()) {
+        if (name == null || name.isEmpty()) {
             return false;
         }
 
-        String path = value.trim().toLowerCase(Locale.ROOT);
+        String value = name.replace('\\', '/');
 
-        if (path.startsWith("$") || isExternalGamePath(path)) {
+        if (value.startsWith("/")
+                || value.startsWith("\\")
+                || value.indexOf('\0') >= 0
+                || value.matches("^[A-Za-z]:.*")) {
             return false;
         }
 
-        return path.endsWith(".xml")
-                || path.endsWith(".i3d")
-                || path.endsWith(".lua")
-                || path.endsWith(".shapes")
-                || path.endsWith(".wav")
-                || path.endsWith(".ogg")
-                || path.endsWith(".mp3")
-                || isTexture(path);
-    }
+        String[] parts = value.split("/");
 
-    private static boolean isTexture(String path) {
-        return path.endsWith(".dds")
-                || path.endsWith(".png")
-                || path.endsWith(".jpg")
-                || path.endsWith(".jpeg")
-                || path.endsWith(".tga");
-    }
-
-    private static void checkReference(
-            String xmlPath,
-            String reference,
-            Set<String> files,
-            Set<String> missing) {
-
-        String ref = normalize(reference);
-
-        if (ref.isEmpty() || ref.startsWith("$")) {
-            return;
+        for (String part : parts) {
+            if ("..".equals(part)) {
+                return false;
+            }
         }
 
-        String lower = ref.toLowerCase(Locale.ROOT);
-
-        if (isExternalGamePath(lower)) {
-            return;
-        }
-
-        int slash = xmlPath.lastIndexOf('/');
-
-        String directory = slash >= 0
-                ? xmlPath.substring(0, slash) : "";
-
-        String relative = normalize(
-                directory.isEmpty()
-                        ? ref : directory + "/" + ref);
-
-        String root = normalize(ref);
-
-        if (files.contains(relative.toLowerCase(Locale.ROOT))
-                || files.contains(root.toLowerCase(Locale.ROOT))) {
-            return;
-        }
-
-        if (!relative.isEmpty()) {
-            missing.add(relative);
-        }
-    }
-
-    private static boolean isExternalGamePath(String path) {
-
-        String value = path;
-
-        while (value.startsWith("../")) {
-            value = value.substring(3);
-        }
-
-        return value.startsWith("data/")
-                || value.equals("data")
-                || value.startsWith("shared/")
-                || value.equals("shared")
-                || value.startsWith("vehicles/")
-                || value.equals("vehicles");
+        return true;
     }
 
     private static String normalize(String path) {
@@ -612,37 +571,22 @@ public final class ModConverter {
             value = value.replace("//", "/");
         }
 
-        String[] parts = value.split("/");
-        ArrayList<String> result = new ArrayList<>();
-
-        for (String part : parts) {
-
-            if (part.isEmpty() || ".".equals(part)) {
-                continue;
-            }
-
-            if ("..".equals(part)) {
-                if (!result.isEmpty()) {
-                    result.remove(result.size() - 1);
-                } else {
-                    result.add("..");
-                }
-            } else {
-                result.add(part);
-            }
+        while (value.startsWith("./")) {
+            value = value.substring(2);
         }
 
-        StringBuilder output = new StringBuilder();
+        return value;
+    }
 
-        for (String part : result) {
-            if (output.length() > 0) {
-                output.append('/');
-            }
+    private static String extension(String path) {
 
-            output.append(part);
+        int index = path.lastIndexOf('.');
+
+        if (index < 0) {
+            return "";
         }
 
-        return output.toString();
+        return path.substring(index);
     }
 
     private static String safeMessage(Exception e) {
